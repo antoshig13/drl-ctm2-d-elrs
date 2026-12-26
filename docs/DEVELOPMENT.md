@@ -170,7 +170,9 @@ that case.
 | `source/receiver_app.c` | connects all of the above |
 | `tests/` | tests that run on a computer |
 
-Not implemented: VTX control (UART2), antenna diversity, Gemini, MAVLink, PWM outputs.
+VTX control (UART2) is a work in progress and not in 1.0.6.
+
+Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
 
 ## Tests
 
