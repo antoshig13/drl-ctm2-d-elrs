@@ -7,7 +7,7 @@ Firmware 1.0.6 turns the DRL CTM2-D receiver board into a 915 MHz ExpressLRS (EL
   <a href="https://youtube.com/shorts/cYCLn4EP-Qk"><img src="docs/images/watch-demo.svg" alt="Watch the demo on YouTube" width="480"></a>
 </p>
 
-> 🚧 **VTX support is a work in progress.** Version 1.0.6 does not control the video transmitter yet, so set its channel and power another way.
+> 🚧 **VTX support is a work in progress.** Version 1.0.6 does not control the video transmitter. The source code here is version 1.1.0, which does, but it has not been tested on a real board yet. See [docs/VTX_AND_EC.md](docs/VTX_AND_EC.md).
 
 This page explains how to flash it. To change or build the code in MCUXpresso IDE, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

@@ -23,7 +23,11 @@ void console_init(void)
     UART1->BDL = (uint8_t)(divider_in_32nds / 32U);
     UART1->C4 = (uint8_t)UART_C4_BRFA(divider_in_32nds % 32U);
     pin_set_function(PIN_CONSOLE_TX, CONSOLE_UART_FUNCTION);
-    UART1->C2 = UART_C2_TE_MASK;
+    pin_set_function(PIN_CONSOLE_RX, CONSOLE_UART_FUNCTION);
+    pin_enable_pull_up(PIN_CONSOLE_RX);
+    UART1->PFIFO |= UART_PFIFO_RXFE_MASK; /* holds what is typed while the main loop is busy */
+    UART1->CFIFO = UART_CFIFO_RXFLUSH_MASK;
+    UART1->C2 = UART_C2_TE_MASK | UART_C2_RE_MASK;
 }
 
 void console_print(const char *text)
@@ -61,4 +65,16 @@ void console_poll(void)
         UART1->D = (uint8_t)output.text[output.sent % CAPACITY];
         output.sent++;
     }
+}
+
+bool console_read(char *character)
+{
+    const uint8_t status = UART1->S1; /* reading status and data clears an overrun, which would block the receiver */
+
+    if ((status & (UART_S1_RDRF_MASK | UART_S1_OR_MASK)) == 0U)
+    {
+        return false;
+    }
+    *character = (char)UART1->D;
+    return (status & UART_S1_RDRF_MASK) != 0U;
 }

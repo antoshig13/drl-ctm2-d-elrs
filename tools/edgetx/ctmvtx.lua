@@ -1,0 +1,429 @@
+-- TNS|CTM VTX|TNE
+-- Sets the channel, the power and the output of the VTX on a drone with the CTM
+-- receiver (firmware 1.1.0 or newer), over the ELRS radio link.
+--
+-- Copy this file to /SCRIPTS/TOOLS/ on the SD card and start "CTM VTX" from the
+-- Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
+--
+-- Wheel: move   ENTER: choose   PAGE: next row   RTN: leave.   Touch works too.
+
+-- ---------------------------------------------------------------- what to edit
+
+-- The same table as config/vtx_channels.h of the receiver.
+local BANDS = {
+  { "A", 5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725 },
+  { "B", 5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866 },
+  { "E", 5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945 },
+  { "F", 5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880 },
+  { "R", 5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917 },
+}
+
+-- The same limits as in config/user_config.h. The receiver checks them again.
+local MIN_MHZ, MAX_MHZ = 5645, 5945
+
+-- ----------------------------------------------- frames, see vtx_remote.h
+
+local FRAME_TYPE = 0x7E
+local RECEIVER = 0xEC
+local THIS_SCRIPT = 0xEF
+
+local GET, SET, STATUS = 0x10, 0x11, 0x90
+local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
+local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED = 1, 2, 4, 8, 16, 32
+
+local RESULTS = {
+  [1] = "Refused: disarm first",
+  [2] = "Refused: out of range",
+  [3] = "The VTX does not answer",
+  [4] = "The VTX refused it",
+  [5] = "The VTX did not confirm it",
+  [6] = "Choose a channel first",
+}
+
+-- In units of 10 ms, like getTime(). An answer takes seconds at a low telemetry ratio.
+local REPEAT_AFTER = 300
+local REFRESH_AFTER = 1000
+local GIVE_UP_AFTER = 3000
+local OUTDATED_AFTER = 2500
+local NOTE_LASTS = 500
+
+local status                  -- the last answer of the receiver, nil before the first
+local statusTime = 0
+local request                 -- the change that is on its way, nil when there is none
+local requestTime = 0
+local lastSendTime = -REPEAT_AFTER
+local requestNumber
+local note                    -- a text about the last action, nil when it is old
+local noteTime = 0
+
+-- ------------------------------------------------------------------ radio link
+
+local function say(text)
+  note = text
+  noteTime = getTime()
+end
+
+local function has(flag)
+  return status ~= nil and bit32.band(status.flags, flag) ~= 0
+end
+
+local function isOutdated()
+  return status == nil or getTime() - statusTime > OUTDATED_AFTER
+end
+
+local function send(payload)
+  local frame = { RECEIVER, THIS_SCRIPT }
+  for i = 1, #payload do
+    frame[#frame + 1] = payload[i]
+  end
+  if crossfireTelemetryPush(FRAME_TYPE, frame) then
+    lastSendTime = getTime()
+  end
+end
+
+local function sendRequest()
+  send({ SET, request.number, request.what, bit32.band(request.mhz, 0xFF), bit32.rshift(request.mhz, 8),
+         request.power, request.on })
+end
+
+local function change(what, mhz, power, on)
+  if has(ARMED) and not isOutdated() then
+    say(RESULTS[1])
+    return
+  end
+  requestNumber = requestNumber % 255 + 1
+  request = { number = requestNumber, what = what, mhz = mhz or 0, power = power or 0, on = on or 0,
+              isAccepted = false }
+  requestTime = getTime()
+  say("Sending")
+  sendRequest()
+end
+
+local function finish(text)
+  request = nil
+  say(text)
+end
+
+local function describeState()
+  if status == nil then
+    return "Asking the receiver"
+  elseif isOutdated() then
+    return "No answer from the receiver"
+  elseif not has(ANSWERS) then
+    return RESULTS[3]
+  elseif has(BUSY) then
+    return "The receiver is setting up the VTX"
+  elseif has(ARMED) then
+    return "Armed: no changes"
+  elseif has(ON) and not has(TRANSMITTING) then
+    return "Warning: the VTX has switched its output off"
+  end
+  return "Ready"
+end
+
+local function handleStatus(data)
+  local number, result = data[4], data[5]
+  status = { flags = data[6], mhz = data[7] + data[8] * 256, power = bit32.band(data[9], 15),
+             maxPower = bit32.rshift(data[9], 4) }
+  statusTime = getTime()
+  if request == nil or number ~= request.number then
+    return -- an answer to GET or to something older
+  end
+  request.isAccepted = true
+  if result ~= 0 then
+    finish(RESULTS[result] or ("Error " .. result))
+  elseif has(BUSY) then
+    say("Waiting for the VTX")
+  elseif has(CONFIRMED) then
+    finish("Done, confirmed by the VTX")
+  end
+end
+
+local function readAnswers()
+  local frameType, data = crossfireTelemetryPop()
+  while frameType do
+    if frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == STATUS and data[9] then
+      handleStatus(data)
+    end
+    frameType, data = crossfireTelemetryPop()
+  end
+end
+
+local function talk()
+  local now = getTime()
+  readAnswers()
+  if request and now - requestTime > GIVE_UP_AFTER then
+    finish(request.isAccepted and "The change was not confirmed" or "No answer from the receiver")
+  end
+  if request then
+    if now - lastSendTime >= REPEAT_AFTER then
+      if request.isAccepted then
+        send({ GET })
+      else
+        sendRequest() -- the receiver carries out a repeated request only once
+      end
+    end
+  elseif now - lastSendTime >= (isOutdated() and REPEAT_AFTER or REFRESH_AFTER) then
+    send({ GET })
+  end
+end
+
+-- ------------------------------------------------------------- buttons on pages
+
+-- A page is a list of buttons: x, y, w, h, text, action, and optionally mhz, power or on,
+-- which it stands for. "row" is what PAGE jumps over.
+local mainPage = {}
+local keypad = {}
+local page = mainPage
+local cursor = { [mainPage] = 1, [keypad] = 1 }
+local typed = ""
+
+local function add(target, button)
+  target[#target + 1] = button
+end
+
+local function open(target)
+  page = target
+end
+
+local function pressDigit(digit)
+  if #typed < 4 then
+    typed = typed .. digit
+  end
+end
+
+local function acceptTyped()
+  local mhz = tonumber(typed)
+  if mhz and mhz >= MIN_MHZ and mhz <= MAX_MHZ then
+    open(mainPage)
+    change(SET_FREQUENCY, mhz)
+  else
+    say(string.format("Only %d to %d MHz", MIN_MHZ, MAX_MHZ))
+    typed = ""
+  end
+end
+
+local function openKeypad()
+  typed = ""
+  open(keypad)
+end
+
+local function makeMainPage()
+  for row = 1, #BANDS do
+    for channel = 1, 8 do
+      local mhz = BANDS[row][channel + 1]
+      add(mainPage, { x = 30 + (channel - 1) * 56, y = 40 + (row - 1) * 31, w = 53, h = 28, row = row,
+                      text = tostring(mhz), mhz = mhz, action = function() change(SET_FREQUENCY, mhz) end })
+    end
+  end
+  local y, row = 200, #BANDS + 1
+  add(mainPage, { x = 30, y = y, w = 98, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  for power = 1, 4 do
+    add(mainPage, { x = 136 + (power - 1) * 48, y = y, w = 45, h = 32, row = row, text = "P" .. power,
+                    power = power, action = function() change(SET_POWER, nil, power) end })
+  end
+  add(mainPage, { x = 338, y = y, w = 66, h = 32, row = row, text = "ON", on = true,
+                  action = function() change(SET_ON, nil, nil, 1) end })
+  add(mainPage, { x = 409, y = y, w = 66, h = 32, row = row, text = "OFF", on = false,
+                  action = function() change(SET_ON, nil, nil, 0) end })
+end
+
+local function makeKeypad()
+  local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "OK" }
+  for i = 1, #keys do
+    local key = keys[i]
+    local action = function() pressDigit(key) end
+    if key == "Del" then
+      action = function() typed = string.sub(typed, 1, -2) end
+    elseif key == "OK" then
+      action = acceptTyped
+    end
+    add(keypad, { x = 180 + (i - 1) % 3 * 82, y = 44 + math.floor((i - 1) / 3) * 47, w = 78, h = 43,
+                  row = math.floor((i - 1) / 3) + 1, text = key, action = action })
+  end
+  add(keypad, { x = 30, y = 185, w = 120, h = 43, row = 5, text = "Cancel",
+                action = function() open(mainPage) end })
+end
+
+local function isVisible(button)
+  return button.power == nil or button.power <= (status and status.maxPower or 3)
+end
+
+-- --------------------------------------------------------------------- drawing
+
+-- "confirmed": the VTX is there, "wanted": on its way.
+local function stateOf(button)
+  local on = button.on
+  if request then
+    if (button.mhz and request.what == SET_FREQUENCY and button.mhz == request.mhz)
+        or (button.power and request.what == SET_POWER and button.power == request.power)
+        or (on ~= nil and request.what == SET_ON and on == (request.on == 1)) then
+      return "wanted"
+    end
+  end
+  if isOutdated() or not has(CONFIRMED) then
+    return nil
+  end
+  if (button.mhz and button.mhz == status.mhz) or (button.power and button.power == status.power)
+      or (on ~= nil and on == has(ON)) then
+    return "confirmed"
+  end
+end
+
+local function drawButton(button, isSelected)
+  local background, foreground = DARKGREY, WHITE
+  local state = stateOf(button)
+  if state == "confirmed" then
+    background = DARKGREEN
+  elseif state == "wanted" then
+    background, foreground = YELLOW, BLACK
+  end
+  if isSelected then
+    lcd.drawFilledRectangle(button.x - 3, button.y - 3, button.w + 6, button.h + 6, ORANGE)
+  end
+  lcd.drawFilledRectangle(button.x, button.y, button.w, button.h, background)
+  local size = button.h > 40 and MIDSIZE or 0
+  local offset = button.h > 40 and 5 or button.h > 30 and 6 or 4
+  lcd.drawText(button.x + math.floor(button.w / 2), button.y + offset, button.text, CENTER + size + foreground)
+end
+
+local function nameOf(mhz)
+  for row = #BANDS, 1, -1 do
+    for channel = 1, 8 do
+      if BANDS[row][channel + 1] == mhz then
+        return BANDS[row][1] .. channel .. "  "
+      end
+    end
+  end
+  return ""
+end
+
+local function headline()
+  if status == nil then
+    return "No contact yet"
+  elseif isOutdated() then
+    return "Contact lost"
+  elseif has(BUSY) then
+    return "Changing"
+  elseif not has(CONFIRMED) and status.mhz == 0 and has(ANSWERS) then
+    return "Channel set by the VTX itself"
+  elseif not has(CONFIRMED) then
+    return "Not confirmed"
+  elseif not has(ON) then
+    return "VTX OFF"
+  end
+  local channel = status.mhz == 0 and "own channel" or nameOf(status.mhz) .. status.mhz .. " MHz"
+  return channel .. (status.power > 0 and "  P" .. status.power or "") .. "  ON"
+end
+
+local function footer()
+  if note and request == nil and getTime() - noteTime > NOTE_LASTS then
+    note = nil
+  end
+  if note then
+    return note
+  elseif page == keypad then
+    return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
+  end
+  return describeState()
+end
+
+local function draw()
+  lcd.clear(BLACK)
+  lcd.drawFilledRectangle(0, 0, LCD_W, 32, DARKBLUE)
+  lcd.drawText(8, 6, "CTM VTX", WHITE)
+  lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)
+  if page == mainPage then
+    for row = 1, #BANDS do
+      lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], WHITE)
+    end
+  else
+    lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
+    lcd.drawText(30, 110, "MHz", WHITE)
+  end
+  for i = 1, #page do
+    if isVisible(page[i]) then
+      drawButton(page[i], i == cursor[page])
+    end
+  end
+  lcd.drawText(30, 244, footer(), WHITE)
+end
+
+-- ----------------------------------------------------------------------- input
+
+local function move(direction)
+  local index = cursor[page]
+  repeat
+    index = (index - 1 + direction) % #page + 1
+  until isVisible(page[index])
+  cursor[page] = index
+end
+
+-- To the first button of the next row, or of the previous one.
+local function moveRow(direction)
+  local rows = page[#page].row
+  local row = (page[cursor[page]].row - 1 + direction) % rows + 1
+  for i = 1, #page do
+    if page[i].row == row then
+      cursor[page] = i
+      return
+    end
+  end
+end
+
+local function press(index)
+  cursor[page] = index
+  page[index].action()
+end
+
+local function touched(x, y)
+  for i = 1, #page do
+    local b = page[i]
+    if isVisible(b) and x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h then
+      press(i)
+      return
+    end
+  end
+end
+
+-- Returns true to leave the script.
+local function handleEvent(event, touchState)
+  if event == nil or event == 0 then
+    return false
+  elseif event == EVT_VIRTUAL_EXIT then
+    if page == mainPage then
+      return true
+    end
+    open(mainPage)
+  elseif event == EVT_VIRTUAL_NEXT then
+    move(1)
+  elseif event == EVT_VIRTUAL_PREV then
+    move(-1)
+  elseif event == EVT_VIRTUAL_NEXT_PAGE then
+    moveRow(1)
+  elseif event == EVT_VIRTUAL_PREV_PAGE then
+    moveRow(-1)
+  elseif event == EVT_VIRTUAL_ENTER then
+    press(cursor[page])
+  elseif event == EVT_TOUCH_TAP and touchState then
+    touched(touchState.x, touchState.y)
+  end
+  return false
+end
+
+local function init()
+  requestNumber = getTime() % 255 + 1 -- not where the last run started
+  makeMainPage()
+  makeKeypad()
+end
+
+local function run(event, touchState)
+  talk()
+  if handleEvent(event, touchState) then
+    return 1
+  end
+  draw()
+  return 0
+end
+
+return { init = init, run = run }

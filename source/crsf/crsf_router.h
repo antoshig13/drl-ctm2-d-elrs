@@ -13,7 +13,7 @@
 typedef struct
 {
     void (*send_to_flight_controller)(const uint8_t *frame);
-    void (*on_firmware_update)(const uint8_t *frame);
+    void (*on_private_frame)(const uint8_t *frame);
 } crsf_router_outputs_t;
 
 void crsf_router_init(const crsf_router_outputs_t *outputs);

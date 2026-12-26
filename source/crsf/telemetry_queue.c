@@ -13,7 +13,7 @@ void telemetry_queue_init(telemetry_queue_t *queue)
 /* Someone is looking at the radio's screen, waiting for these. */
 static bool is_urgent(uint8_t type)
 {
-    return (type >= CRSF_TYPE_DEVICE_PING && type <= CRSF_TYPE_PARAMETER_WRITE) || type == CRSF_TYPE_FIRMWARE_UPDATE;
+    return (type >= CRSF_TYPE_DEVICE_PING && type <= CRSF_TYPE_PARAMETER_WRITE) || type == CRSF_TYPE_PRIVATE;
 }
 
 static bool is_same_byte(const uint8_t *a, const uint8_t *b, uint8_t offset)
@@ -40,7 +40,7 @@ static bool replaces(const uint8_t *newer, const uint8_t *waiting)
                waiting[CRSF_OFFSET_PAYLOAD] == ARDUPILOT_STATUS_TEXT;
     case CRSF_TYPE_DEVICE_INFO:
     case CRSF_TYPE_PARAMETER_ENTRY:
-    case CRSF_TYPE_FIRMWARE_UPDATE:
+    case CRSF_TYPE_PRIVATE:
         return is_same_byte(newer, waiting, CRSF_OFFSET_DESTINATION) &&
                is_same_byte(newer, waiting, CRSF_OFFSET_ORIGIN);
     default:

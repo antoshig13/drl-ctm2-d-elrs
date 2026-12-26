@@ -61,6 +61,7 @@ number in `config/firmware_version.h`, build, and run `python tools/release.py D
 
 | Version | What changed |
 |---|---|
+| 1.1.0 | **Not tested on a real board yet.** Controls the VTX, talks to the EC with DRL's Dan protocol, commands on the debug console. See [VTX_AND_EC.md](VTX_AND_EC.md). Going back to 1.0.6 may need a new binding. |
 | 1.0.6 | **Baseline, works on the real board.** Corrects the internal clock with the radio's 32 MHz clock at PTA18, connects faster. |
 | 1.0.5 | Starts 2 seconds faster. Holds the link without the crystal at 25 Hz too. The red light no longer blinks. |
 | 1.0.4 | **Earlier baseline, works on the real board.** SBUS to the flight controller instead of CRSF. Diagnostics of the answers to the radio. |
@@ -106,7 +107,7 @@ error against the radio's 32 MHz oscillator, which also reaches PTA18 (ball H2).
 that oscillator on and off, so nothing runs from it: without it the receiver measures its clock
 against the transmitter's packets. `read_diagnostics.py` below shows whether PTA18 is used.
 
-The debug console (PTC4, 115200 8N1) prints the same in words.
+The debug console (PTC4, 115200 8N1) prints the same in words. It takes commands on PTC3, try `help`.
 
 If it does not bind, watch what the receiver hears over SWD and press *Bind* meanwhile:
 
@@ -124,7 +125,8 @@ and *SBUS*. Leave `serialrx_inverted` off. SBUS carries no telemetry to the radi
 For **CRSF**, change *Protocol* on the receiver's page in the radio's ELRS script (*Other
 Devices*), or `USER_FC_PROTOCOL`, and select *CRSF* with telemetry on in Betaflight. The
 firmware compensates for the inverter, so `serialrx_inverted` stays off here too. For the
-opposite direction it tries both polarities until it understands the telemetry.
+opposite direction it tries both polarities until it understands the telemetry. The EC link
+needs the same UART and only works with SBUS.
 
 If you bypass the inverter, set `FC_TX_HAS_INVERTER` to 0 in `board/board_pins.h`.
 
@@ -165,12 +167,12 @@ that case.
 | `source/link/` | connection logic: search, timing, telemetry, binding |
 | `source/crsf/` | CRSF frames, routing, the pages in the radio's ELRS script |
 | `source/fc/` | the flight controller port |
+| `source/ec/` | the link to the EC, DRL's Dan protocol |
+| `source/vtx/` | VTX control and where its commands come from |
 | `source/drivers/` | SX1262 and MK22 hardware |
 | `source/storage/`, `source/update/` | settings, over-the-air updates |
 | `source/receiver_app.c` | connects all of the above |
 | `tests/` | tests that run on a computer |
-
-VTX control (UART2) is a work in progress and not in 1.0.6.
 
 Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
 
@@ -179,6 +181,7 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
     make test                                  # needs only gcc
     make -C tests ELRS=<ExpressLRS clone>      # compares with the original code
     make -C tests uploaders                    # needs: pip install lupa
+    make -C tests vtx-script                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 
 ## Licence

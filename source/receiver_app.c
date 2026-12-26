@@ -6,6 +6,7 @@
 #include "board/board.h"
 #include "config/firmware_version.h"
 #include "config/user_config.h"
+#include "console_commands.h"
 #include "crsf/crsf_router.h"
 #include "crsf/receiver_device.h"
 #include "diagnostics.h"
@@ -16,15 +17,20 @@
 #include "drivers/reference_clock.h"
 #include "drivers/time.h"
 #include "drivers/watchdog.h"
+#include "ec/ec_link.h"
 #include "fc/fc_port.h"
 #include "link/receiver_link.h"
 #include "status_leds.h"
 #include "storage/settings.h"
 #include "update/firmware_update.h"
+#include "vtx/vtx_control.h"
+#include "vtx/vtx_remote.h"
+#include "vtx/vtx_switch.h"
 
 #define WATCHDOG_TIMEOUT_MS 2000U
 #define WATCHDOG_FEED_PERIOD_MS 100U
 #define LINK_STATISTICS_PERIOD_MS 100U
+#define BATTERY_REPORT_PERIOD_MS 3000U /* telemetry is slow, and VTX answers share it */
 
 /* Three power cycles, each shorter than this, start binding. */
 #define POWER_CYCLES_TO_BIND 3U
@@ -44,6 +50,9 @@ typedef struct
     uint32_t last_run_ms;
     uint32_t watchdog_fed_ms;
     uint32_t last_statistics_ms;
+    uint32_t last_battery_ms;
+    bool was_armed; /* when the link was last there */
+    volatile uint16_t vtx_switch_value; /* written by the link's interrupts */
     bool is_binding_requested;
     uint32_t binding_requested_ms;
     bool is_install_scheduled;
@@ -152,13 +161,27 @@ static device_state_t get_device_state(void)
     };
 }
 
+/* UART0 either listens to the flight controller, which needs CRSF, or talks to the EC. */
+static void open_flight_controller_ports(void)
+{
+    const fc_protocol_t protocol = (fc_protocol_t)app.settings.fc_protocol;
+    const bool is_uart0_free = protocol == FC_PROTOCOL_SBUS || protocol == FC_PROTOCOL_INVERTED_SBUS;
+
+    ec_link_close();
+    fc_port_open(protocol);
+    if (USER_EC_LINK_ENABLED && is_uart0_free)
+    {
+        ec_link_open(USER_EC_CHANNEL, time_ms());
+    }
+}
+
 static void set_fc_protocol(uint8_t protocol)
 {
     if (protocol < FC_PROTOCOL_COUNT && protocol != app.settings.fc_protocol)
     {
         app.settings.fc_protocol = protocol;
         app.must_save_settings = true;
-        fc_port_open((fc_protocol_t)protocol);
+        open_flight_controller_ports();
     }
 }
 
@@ -214,14 +237,30 @@ static const device_actions_t DEVICE_ACTIONS = {
     .start_binding = request_binding,
 };
 
-static void on_firmware_update(const uint8_t *frame)
+/* Without a link, the model counts as armed if it was when the link got lost. */
+static bool is_armed_or_was(void)
 {
+    const link_status_t status = receiver_link_status();
+
+    if (status.state == LINK_CONNECTED)
+    {
+        app.was_armed = status.is_armed;
+    }
+    return app.was_armed;
+}
+
+static void on_private_frame(const uint8_t *frame)
+{
+    if (vtx_remote_handle(frame, is_armed_or_was(), crsf_router_send_to_transmitter))
+    {
+        return;
+    }
     firmware_update_handle(frame, receiver_link_status().is_armed, crsf_router_send_to_transmitter);
 }
 
 static const crsf_router_outputs_t ROUTER_OUTPUTS = {
     .send_to_flight_controller = fc_port_send_frame,
-    .on_firmware_update = on_firmware_update,
+    .on_private_frame = on_private_frame,
 };
 
 /* ----------------------------------------------------------- periodic work */
@@ -365,6 +404,82 @@ static void run_link(uint32_t now_ms)
     install_received_update(&status, now_ms);
 }
 
+static void follow_vtx_switch(const link_status_t *status, uint32_t now_ms)
+{
+    const vtx_switch_input_t input = {
+        .channel_value = app.vtx_switch_value,
+        .is_connected = status->state == LINK_CONNECTED && status->has_model_match,
+        .is_armed = status->is_armed,
+    };
+    vtx_change_t change = {.has_frequency = true};
+
+    if (vtx_switch_poll(&input, now_ms, &change.values.frequency_mhz))
+    {
+        (void)vtx_control_request(&change, status->is_armed);
+    }
+}
+
+static void run_vtx(uint32_t now_ms)
+{
+    const link_status_t status = receiver_link_status();
+    const bool is_armed = is_armed_or_was();
+    vtx_setup_t setup;
+
+    follow_vtx_switch(&status, now_ms);
+    vtx_control_poll(is_armed, now_ms);
+    vtx_remote_poll(is_armed, crsf_router_send_to_transmitter);
+    console_commands_poll(is_armed, now_ms);
+
+    /* Not whether it is on: a drone that starts without a picture for no visible reason helps nobody. */
+    if (vtx_control_take_confirmed_change(&setup) && (setup.frequency_mhz != app.settings.vtx_frequency_mhz ||
+                                                      setup.power_level != app.settings.vtx_power_level))
+    {
+        app.settings.vtx_frequency_mhz = setup.frequency_mhz;
+        app.settings.vtx_power_level = setup.power_level;
+        app.must_save_settings = true;
+    }
+}
+
+/* The radio shows the battery voltage that the EC measures. */
+static void forward_battery_voltage(const ec_telemetry_t *telemetry, uint32_t now_ms)
+{
+    const uint8_t payload[8] = {
+        (uint8_t)(telemetry->battery_decivolts >> 8),
+        (uint8_t)telemetry->battery_decivolts, /* the current, the capacity and the rest are not known */
+    };
+    uint8_t frame[CRSF_MAX_FRAME_SIZE];
+
+    if (now_ms - app.last_battery_ms >= BATTERY_REPORT_PERIOD_MS)
+    {
+        app.last_battery_ms = now_ms;
+        crsf_frame_build(frame, CRSF_TYPE_BATTERY, payload, sizeof(payload));
+        crsf_router_send_to_transmitter(frame);
+    }
+}
+
+static void run_ec_link(uint32_t now_ms)
+{
+    const link_status_t status = receiver_link_status();
+    const uint8_t rssi_dbm_negated = status.signal.rssi_dbm_negated;
+    const ec_link_input_t input = {
+        .is_connected = app.has_radio && status.state == LINK_CONNECTED && status.has_model_match,
+        .is_armed = status.is_armed,
+        .quality_percent = status.signal.quality_percent,
+        .rssi_dbm = (int8_t)(rssi_dbm_negated > 127U ? -127 : -(int)rssi_dbm_negated),
+    };
+    ec_telemetry_t telemetry;
+
+    ec_link_poll(&input, now_ms);
+    if (ec_link_take_telemetry(&telemetry))
+    {
+        forward_battery_voltage(&telemetry, now_ms);
+    }
+    if (ec_link_take_kill_notice())
+    {
+        console_print("ec: still switched off by an earlier kill on this channel\r\n");
+    }
+}
+
 static void show_status(uint32_t now_ms)
 {
     const link_status_t status = receiver_link_status();
@@ -385,6 +500,8 @@ static void run_every_millisecond(uint32_t now_ms)
     {
         run_link(now_ms);
     }
+    run_vtx(now_ms);
+    run_ec_link(now_ms);
     if (now_ms > POWER_CYCLE_WINDOW_MS)
     {
         forget_power_cycles();
@@ -401,9 +518,17 @@ static void run_every_millisecond(uint32_t now_ms)
 
 /* -------------------------------------------------------------- start and run */
 
+static void on_channels(const rc_channels_t *channels, const link_status_t *status)
+{
+    fc_port_send_channels(channels, status);
+#if USER_VTX_SWITCH_CHANNEL
+    app.vtx_switch_value = channels->values[USER_VTX_SWITCH_CHANNEL - 1];
+#endif
+}
+
 static void start_link(bool is_binding_wanted)
 {
-    static const link_events_t LINK_EVENTS = {.on_channels = fc_port_send_channels};
+    static const link_events_t LINK_EVENTS = {.on_channels = on_channels};
     const link_settings_t link_settings = {
         .uid = app.settings.uid,
         .domain = USER_RF_DOMAIN,
@@ -431,6 +556,20 @@ static void start_link(bool is_binding_wanted)
     }
 }
 
+static void start_vtx(void)
+{
+    const vtx_setup_t setup = {
+        .frequency_mhz = app.settings.vtx_frequency_mhz,
+        .power_level = app.settings.vtx_power_level,
+        .is_on = true,
+    };
+
+    app.vtx_switch_value = RC_VALUE_UNSET;
+    vtx_switch_init();
+    vtx_remote_init();
+    vtx_control_init(&setup, time_ms());
+}
+
 static void print_greeting(void)
 {
     console_print("\r\n" USER_DEVICE_NAME ", firmware " FIRMWARE_VERSION_TEXT "\r\n");
@@ -456,7 +595,8 @@ void receiver_app_init(void)
     receiver_device_init(&DEVICE_ACTIONS);
     crsf_router_init(&ROUTER_OUTPUTS);
     firmware_update_init();
-    fc_port_open((fc_protocol_t)app.settings.fc_protocol);
+    open_flight_controller_ports();
+    start_vtx();
     start_link(is_binding_wanted);
     diagnostics_init(app.has_crystal, app.has_radio);
     watchdog_start(WATCHDOG_TIMEOUT_MS);

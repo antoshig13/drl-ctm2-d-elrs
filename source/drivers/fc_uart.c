@@ -4,10 +4,10 @@
 #include "drivers/clock.h"
 #include "drivers/critical_section.h"
 #include "drivers/pin.h"
+#include "drivers/uart_port.h"
 
-/* Powers of two, so that free-running counters can index the buffers. */
+/* A power of two, so that free-running counters can index the buffer. */
 #define TX_CAPACITY 256U
-#define RX_CAPACITY 512U
 
 #define LPUART_CLOCK_SOURCE_FLL 1U
 #define LPUART_MIN_OVERSAMPLING 4U
@@ -21,15 +21,7 @@ typedef struct
     volatile uint32_t read;
 } tx_buffer_t;
 
-typedef struct
-{
-    uint8_t bytes[RX_CAPACITY];
-    volatile uint32_t written;
-    volatile uint32_t read;
-} rx_buffer_t;
-
 static tx_buffer_t tx;
-static rx_buffer_t rx;
 
 /* ---------------------------------------------------- transmitter: LPUART0 */
 
@@ -142,60 +134,23 @@ void LPUART0_IRQHandler(void)
 
 /* --------------------------------------------------------- receiver: UART0 */
 
-/* The divider has a resolution of 1/32: clock / (16 * (SBR + BRFA / 32)). */
-static void set_receiver_baud_rate(uint32_t baud_rate)
+void fc_uart_listen(const fc_uart_config_t *config)
 {
-    const uint32_t divider_in_32nds = (CLOCK_CORE_HZ * 2U + baud_rate / 2U) / baud_rate;
-    const uint32_t divider = divider_in_32nds / 32U;
-
-    UART0->BDH = (uint8_t)UART_BDH_SBR(divider >> 8);
-    UART0->BDL = (uint8_t)divider;
-    UART0->C4 = (uint8_t)UART_C4_BRFA(divider_in_32nds % 32U);
-}
-
-/* The wire arrives at the TX pin of UART0. In single-wire mode the receiver listens there. */
-static void open_receiver(const fc_uart_config_t *config)
-{
-    SIM->SCGC4 |= SIM_SCGC4_UART0_MASK;
-    UART0->C2 = 0;
-    set_receiver_baud_rate(config->baud_rate);
-    UART0->C1 = UART_C1_LOOPS_MASK | UART_C1_RSRC_MASK;
-    UART0->C3 = 0; /* TXDIR = 0: the pin is an input */
-    fc_uart_set_receive_inversion(config->is_inverted);
-    rx.read = rx.written;
-    pin_set_function(PIN_FC_RX, FC_UART_FUNCTION);
-    pin_enable_pull_up(PIN_FC_RX);
-    UART0->C2 = UART_C2_TE_MASK | UART_C2_RE_MASK | UART_C2_RIE_MASK;
-    NVIC_SetPriority(UART0_RX_TX_IRQn, IRQ_PRIORITY_SERIAL);
-    NVIC_EnableIRQ(UART0_RX_TX_IRQn);
+    uart_port_open(UART_PORT_0, &(uart_port_config_t){
+                                    .baud_rate = config->baud_rate,
+                                    .wiring = UART_PORT_LISTEN_ON_TX_PIN,
+                                    .is_receive_inverted = config->is_inverted,
+                                });
 }
 
 void fc_uart_set_receive_inversion(bool is_inverted)
 {
-    UART0->S2 = is_inverted ? UART_S2_RXINV_MASK : 0U;
+    uart_port_set_receive_inversion(UART_PORT_0, is_inverted);
 }
 
 bool fc_uart_read(uint8_t *byte)
 {
-    if (rx.read == rx.written)
-    {
-        return false;
-    }
-    *byte = rx.bytes[rx.read % RX_CAPACITY];
-    rx.read++;
-    return true;
-}
-
-void UART0_RX_TX_IRQHandler(void)
-{
-    const uint8_t status = UART0->S1; /* reading status and data clears all flags */
-    const uint8_t byte = UART0->D;
-
-    if ((status & UART_S1_RDRF_MASK) != 0U && rx.written - rx.read < RX_CAPACITY)
-    {
-        rx.bytes[rx.written % RX_CAPACITY] = byte;
-        rx.written++;
-    }
+    return uart_port_read(UART_PORT_0, byte);
 }
 
 void fc_uart_open(const fc_uart_config_t *config)
@@ -203,6 +158,5 @@ void fc_uart_open(const fc_uart_config_t *config)
     const critical_section_t lock = critical_section_enter(); /* the link writes from interrupts */
 
     open_transmitter(config);
-    open_receiver(config);
     critical_section_leave(lock);
 }

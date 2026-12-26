@@ -14,7 +14,7 @@ LIBS    := -fsanitize=address,undefined
 PROTOCOL_SOURCES := $(wildcard $(ROOT)/source/elrs/*.c)
 LINK_SOURCES     := $(PROTOCOL_SOURCES) $(wildcard $(ROOT)/source/link/*.c)
 
-STANDALONE := $(BUILD)/test_crsf $(BUILD)/test_storage
+STANDALONE := $(BUILD)/test_crsf $(BUILD)/test_storage $(BUILD)/test_ec $(BUILD)/test_vtx
 COMPARISON := $(BUILD)/test_protocol $(BUILD)/test_link
 
 ifdef ELRS
@@ -56,6 +56,18 @@ $(BUILD)/test_storage: test_storage.c fakes/fake_flash.c $(wildcard $(ROOT)/sour
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ $(LIBS)
 
+EC_SOURCES  := $(wildcard $(ROOT)/source/ec/*.c)
+VTX_SOURCES := $(wildcard $(ROOT)/source/vtx/*.c) $(ROOT)/source/crsf/crsf_frame.c $(ROOT)/source/elrs/crc.c
+VTX_FAKES   := fakes/fake_uart_port.c fakes/fake_vtx.c
+
+$(BUILD)/test_ec: test_ec.c fakes/fake_uart_port.c $(EC_SOURCES)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $^ -o $@ $(LIBS)
+
+$(BUILD)/test_vtx: test_vtx.c $(VTX_FAKES) $(VTX_SOURCES) $(EC_SOURCES) $(ROOT)/source/console_commands.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $^ -o $@ $(LIBS)
+
 clean:
 	rm -rf $(BUILD)
 
@@ -73,6 +85,7 @@ emulator: $(BUILD)/libelrs_upstream.so
 	python3 emulator/test_boot.py $(FIRMWARE).bin
 	python3 emulator/test_diagnostics.py $(FIRMWARE).bin $(BUILD)/libelrs_upstream.so
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so fly
+	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so hybrid
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so poll
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so reference
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so update
@@ -89,3 +102,13 @@ uploaders: $(BUILD)/libfirmware_update.so
 	python3 test_uploaders.py $(BUILD)/libfirmware_update.so
 
 .PHONY: uploaders
+
+# The VTX script of the radio against the VTX code: needs `pip install lupa`.
+$(BUILD)/libvtx.so: $(VTX_FAKES) $(VTX_SOURCES)
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -O1 -Wall -Wextra -I$(ROOT) -I$(ROOT)/source -I. -shared -fPIC $^ -o $@
+
+vtx-script: $(BUILD)/libvtx.so
+	python3 test_vtx_script.py $(BUILD)/libvtx.so
+
+.PHONY: vtx-script

@@ -1,7 +1,7 @@
 /*
  * Receives a new firmware image over the ELRS radio link.
  *
- * The image arrives in CRSF frames of type CRSF_TYPE_FIRMWARE_UPDATE and is
+ * The image arrives in CRSF frames of type CRSF_TYPE_PRIVATE and is
  * collected in the staging area while the receiver keeps working. Once complete
  * and verified, the receiver restarts and the boot stage installs it.
  *

@@ -7,11 +7,16 @@
 #include "drivers/flash.h"
 #include "elrs/crc.h"
 
-#define RECORD_MAGIC 0x32535243U /* "CRS2"; change it when settings_t changes */
+#define RECORD_MAGIC 0x33535243U /* "CRS3"; change it when settings_t changes */
 
-/* Firmware up to 1.0.3 stored the settings without the last field. It was always CRSF, which is 0. */
-#define OLD_RECORD_MAGIC 0x31535243U /* "CRS1" */
-#define OLD_SETTINGS_SIZE offsetof(settings_t, configured_fc_protocol)
+/*
+ * Older firmware stored fewer fields. The missing ones are zero in the record, which is right
+ * for all of them: up to 1.0.3 the protocol was always CRSF, and up to 1.0.6 there was no VTX.
+ */
+#define RECORD_MAGIC_1_0_3 0x31535243U /* "CRS1" */
+#define SETTINGS_SIZE_1_0_3 offsetof(settings_t, configured_fc_protocol)
+#define RECORD_MAGIC_1_0_6 0x32535243U /* "CRS2" */
+#define SETTINGS_SIZE_1_0_6 offsetof(settings_t, vtx_frequency_mhz)
 
 #define RECORD_SIZE 64U
 #define RECORDS_PER_SECTOR (FLASH_SECTOR_SIZE / RECORD_SIZE)
@@ -33,6 +38,7 @@ typedef union
 } record_t;
 
 _Static_assert(sizeof(record_t) == RECORD_SIZE, "settings must fit into a record");
+_Static_assert(sizeof(settings_t) == offsetof(settings_t, unused) + 1U, "settings must not have padding");
 
 static uint32_t record_address(uint32_t index)
 {
@@ -61,8 +67,10 @@ static bool is_valid(const record_t *record)
     {
     case RECORD_MAGIC:
         return record->content.crc == record_crc(record, sizeof(settings_t));
-    case OLD_RECORD_MAGIC:
-        return record->content.crc == record_crc(record, OLD_SETTINGS_SIZE);
+    case RECORD_MAGIC_1_0_6:
+        return record->content.crc == record_crc(record, SETTINGS_SIZE_1_0_6);
+    case RECORD_MAGIC_1_0_3:
+        return record->content.crc == record_crc(record, SETTINGS_SIZE_1_0_3);
     default:
         return false;
     }

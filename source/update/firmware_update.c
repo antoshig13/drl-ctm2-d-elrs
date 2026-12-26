@@ -227,7 +227,7 @@ static void send_status(uint8_t destination, update_error_t error, void (*reply)
     };
     uint8_t frame[CRSF_MAX_FRAME_SIZE];
 
-    crsf_frame_build_extended(frame, CRSF_TYPE_FIRMWARE_UPDATE, destination, CRSF_ADDRESS_RECEIVER, payload,
+    crsf_frame_build_extended(frame, CRSF_TYPE_PRIVATE, destination, CRSF_ADDRESS_RECEIVER, payload,
                               sizeof(payload));
     reply(frame);
 }

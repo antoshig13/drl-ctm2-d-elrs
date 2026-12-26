@@ -65,6 +65,10 @@ void fc_port_open(fc_protocol_t protocol)
     port.last_sbus_frame_ms = time_ms();
     crsf_parser_init(&port.parser);
     fc_uart_open(&config);
+    if (is_crsf())
+    {
+        fc_uart_listen(&config);
+    }
 }
 
 /* ---------------------------------------------------------------- channels */
@@ -192,9 +196,13 @@ void fc_port_poll(uint32_t now_ms, void (*on_frame)(const uint8_t *frame))
 {
     uint8_t byte;
 
+    if (!is_crsf())
+    {
+        return; /* SBUS has no way back, and UART0 talks to the EC */
+    }
     while (fc_uart_read(&byte))
     {
-        if (is_crsf() && crsf_parser_push(&port.parser, byte))
+        if (crsf_parser_push(&port.parser, byte))
         {
             port.last_frame_received_ms = now_ms;
             on_frame(port.parser.frame);

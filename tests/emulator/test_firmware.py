@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the complete firmware with a simulated ELRS transmitter: bind, fly, update over the air.
 
-usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|poll|update
+usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|hybrid|poll|reference|update
 """
 import struct
 import sys
@@ -132,6 +132,166 @@ def test_sbus_reaches_the_flight_controller(bench):
         assert abs(expected - received) <= 13
 
 
+def dan_crc(data):
+    crc = 0
+    for byte in data:
+        top = crc & 0xFF00
+        for _ in range(8):
+            top = (top << 1 ^ 0x1021 if top & 0x8000 else top << 1) & 0xFFFF
+        crc = ((crc << 8 | byte) & 0xFFFF) ^ top
+    return crc
+
+
+def dan_frame(opcode, destination, source, payload):
+    content = struct.pack("<HBBB", len(payload), opcode, destination, source) + bytes(payload)
+    content += struct.pack("<H", dan_crc(content))
+    return b"\xba" + b"".join(b"\xda" + bytes([b]) if b in (0xBA, 0xDA) else bytes([b]) for b in content)
+
+
+def split_dan_frames(stream):
+    """Opcode, destination, source and payload of every frame. Nothing else may be in between."""
+    frames, content, is_escaped = [], None, False
+    for byte in stream:
+        if byte == 0xBA and not is_escaped:
+            assert content is None, "a frame ended early"
+            content = bytearray()
+            continue
+        assert content is not None, "bytes between frames"
+        if byte == 0xDA and not is_escaped:
+            is_escaped = True
+            continue
+        is_escaped = False
+        content.append(byte)
+        if len(content) >= 7 and len(content) == 7 + (content[0] | content[1] << 8):
+            assert dan_crc(content[:-2]) == struct.unpack("<H", content[-2:])[0]
+            frames.append((content[2], content[3], content[4], bytes(content[5:-2])))
+            content = None
+    return frames
+
+
+def test_reports_to_the_ec(bench):
+    register = bench.device.registers
+    divider = (register[0x4006A000] & 0x1F) << 8 | register[0x4006A001]
+    baud = CORE_HZ / 16 / (divider + (register[0x4006A00A] & 0x1F) / 32)
+    assert abs(baud / 115200 - 1) < 0.005, f"{baud} baud"
+
+    for arm_channel, flags in ((191, 0x04C1), (1792, 0x04C3), (191, 0x04C1)):
+        bench.transmitter.channels = CHANNELS[:4] + [arm_channel] + CHANNELS[5:]
+        bench.run_us(SECOND // 2)
+        split_dan_frames(bench.device.ec_output)
+        bench.device.ec_output.clear()
+        bench.run_us(3 * SECOND)
+        frames = split_dan_frames(bench.device.ec_output)
+        assert 3 <= len(frames) <= 4, f"{len(frames)} reports in 3 s"
+        for opcode, destination, source, payload in frames:
+            assert (opcode, destination, source) == (0x21, 0x40, 0x10)
+            assert struct.unpack("<HBBb", payload) == (flags, 0, payload[3], -70) and payload[3] >= 99, payload.hex()
+    assert not bench.device.gpio[1] >> 19 & 1, "PTB19 is low when nothing is sent"
+
+    bench.device.ec_output.clear()
+    bench.device.fc_input += dan_frame(0xC4, 0x10, 0x40, [0xDA])  # dan_ping
+    bench.run_us(SECOND // 10)
+    assert (0xC5, 0x40, 0x10, b"\xda") in split_dan_frames(bench.device.ec_output)
+
+
+def test_battery_voltage_of_the_ec_reaches_the_radio(bench):
+    telemetry = bytes([4, 1]) + bytes(8) + struct.pack("<HhhhhB", 168, 0, 0, 0, 0, 30)
+    bench.transmitter.messages.clear()
+    for _ in range(50):
+        bench.device.fc_input += dan_frame(0x22, 0x10, 0x40, telemetry)
+        bench.run_us(60_000)
+    battery = crsf_frame(TYPE_BATTERY, [0, 168, 0, 0, 0, 0, 0, 0])
+    assert any(message.startswith(battery) for message in bench.transmitter.messages)
+
+
+class Vtx:
+    """The few answers of the VTX that a change needs."""
+
+    def __init__(self, device):
+        self.device = device
+        self.commands = []
+        self.type = b"vTX"
+
+    def answer(self):
+        *lines, rest = bytes(self.device.vtx_output).split(b"\r\n")
+        self.device.vtx_output[:] = rest
+        for line in lines:
+            self.commands.append(line.decode())
+            word, _, argument = line.partition(b" ")
+            if word == b"wr_ut":
+                self.type = argument
+            answers = {b"rd_ut": self.type, b"rd_ld": b"2", b"rd_gpio": b"0xDC30" if self.type == b"vTX" else b"0x1C30"}
+            self.device.vtx_input += answers.get(word, b"ACK") + b"\n"
+
+
+def wait_for_vtx(bench, vtx, text, limit_s=10):
+    for _ in range(limit_s * 50):
+        bench.run_us(SECOND // 50)
+        vtx.answer()
+        if text in bench.console():
+            return
+    raise AssertionError(f"{bench.console()} {vtx.commands}")
+
+
+def test_vtx_control(bench):
+    vtx = Vtx(bench.device)
+    bench.device.console.clear()
+    bench.device.console_input += b"vtx R1\r"
+    wait_for_vtx(bench, vtx, "vtx: on, 5658 MHz R1, confirmed, output on")
+    assert "set_freq 5658" in vtx.commands
+
+    bench.device.console.clear()
+    bench.transmitter.messages.clear()
+    bench.transmitter.send(update_request(struct.pack("<BBBHBB", 0x11, 1, 1, 5800, 0, 0)))
+    wait_for_vtx(bench, vtx, "vtx: on, 5800 MHz F4, confirmed, output on")
+    bench.run_us(3 * SECOND)
+    status = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x90, 1, 0, 2 | 4 | 8 | 16, 5800 & 0xFF, 5800 >> 8, 0x30])
+    assert any(message.startswith(status) for message in bench.transmitter.messages), "the radio gets to know"
+
+    vtx.commands.clear()
+    bench.device.console.clear()
+    for value in (191, 1792):  # the 6-position switch
+        bench.transmitter.channels = CHANNELS[:4] + [191] + CHANNELS[5:11] + [value] + CHANNELS[12:]
+        bench.run_us(2 * SECOND)
+    wait_for_vtx(bench, vtx, "vtx: on, 5917 MHz R8, confirmed")
+
+    vtx.commands.clear()
+    bench.transmitter.channels[4] = 1792  # armed
+    bench.run_us(SECOND)
+    bench.device.console_input += b"vtx off\r"
+    wait_for_vtx(bench, vtx, "refused, disarm first")
+    bench.transmitter.channels[4] = 191
+    bench.run_us(SECOND)
+    assert not any(command.startswith(("set", "wr")) for command in vtx.commands), vtx.commands
+
+
+def test_vtx_setup_survives_a_restart(bench):
+    bench.transmitter = None
+    bench.device.console.clear()
+    power_cycle(bench)
+    bench.device.vtx_output.clear()
+    vtx = Vtx(bench.device)
+    wait_for_vtx(bench, vtx, "5917 MHz R8, confirmed")
+    assert "set_freq 5917" in vtx.commands
+
+
+def test_lost_link_while_armed(bench):
+    """SBUS stops, which is the failsafe, and the EC does not hear "armed" any more."""
+    bench.connect_transmitter(RATE_100HZ)
+    bench.transmitter.switch_on(bench.device.now_us)
+    bench.run_us(25 * SECOND, until=lambda: "connected" in bench.console())
+    bench.transmitter.channels = CHANNELS
+    bench.run_us(2 * SECOND)
+    bench.transmitter = None
+    bench.run_us(6 * SECOND)
+    bench.device.fc_output.clear()
+    bench.device.ec_output.clear()
+    bench.run_us(3 * SECOND)
+    assert not bench.device.fc_output, "channels without a link"
+    frames = split_dan_frames(bench.device.ec_output)
+    assert frames and all(payload[:2] == b"\x48\x00" for *_, payload in frames), frames
+
+
 def test_red_led_is_off(bench):
     for _ in range(20):
         bench.run_us(SECOND // 10)
@@ -179,7 +339,7 @@ def update_request(payload):
 
 def test_update_over_the_air(bench, ota_image):
     """Sends a changed image, waits for the restart and finds the new version running."""
-    image = ota_image.replace(b"firmware 1.0.6", b"firmware 9.9.9")
+    image = ota_image.replace(b"firmware 1.1.0", b"firmware 9.9.9")
     assert image != ota_image
     bench.transmitter.telemetry_ratio = 2
     bench.transmitter.channels[4] = 191  # disarmed
@@ -213,6 +373,16 @@ def test_reports_a_missing_radio(firmware):
     assert device.is_led_on(1, 16), "the red LED"
 
 
+HYBRID_TESTS = (
+    test_starts_and_binds,
+    test_connects_after_restart,
+    test_reports_to_the_ec,
+    test_battery_voltage_of_the_ec_reaches_the_radio,
+    test_vtx_control,
+    test_vtx_setup_survives_a_restart,
+    test_lost_link_while_armed,
+)
+
 FLIGHT_TESTS = (
     test_starts_and_binds,
     test_connects_after_restart,
@@ -240,6 +410,8 @@ def main():
     if sys.argv[4] == "fly":
         run(firmware, test_reports_a_missing_radio)
         run(bench, *FLIGHT_TESTS)
+    elif sys.argv[4] == "hybrid":
+        run(bench, *HYBRID_TESTS)
     elif sys.argv[4] == "poll":
         run(Bench(firmware, sys.argv[3], is_dio1_connected=False, has_crystal=False), *FLIGHT_TESTS)
     elif sys.argv[4] == "reference":

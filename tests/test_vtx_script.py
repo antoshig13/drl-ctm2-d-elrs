@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Runs the VTX script of the radio against the receiver's code and a simulated VTX, over a slow link with loss.
+
+usage: test_vtx_script.py libvtx.so [folder for pictures of the screen]
+
+Needs `pip install lupa`, and pillow for the pictures.
+"""
+import collections
+import ctypes
+import pathlib
+import random
+import sys
+
+import lupa
+
+from test_uploaders import BIT32, TOOLS, usb_update
+
+# In EdgeTX 2.6.0 for the TX16S. The numbers do not matter, only that they are different.
+EVENTS = {name: number for number, name in enumerate(
+    ("EVT_VIRTUAL_NEXT", "EVT_VIRTUAL_PREV", "EVT_VIRTUAL_NEXT_PAGE", "EVT_VIRTUAL_PREV_PAGE", "EVT_VIRTUAL_ENTER",
+     "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST"), start=1)}
+COLORS = {"BLACK": 0x000000, "WHITE": 0xFFFFFF, "DARKGREY": 0x404040, "DARKGREEN": 0x00A000, "DARKBLUE": 0x0000A0,
+          "YELLOW": 0xFFFF00, "ORANGE": 0xE5641E}
+FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27}
+WIDTH, HEIGHT = 480, 272
+
+
+class FakeVtx(ctypes.Structure):
+    _fields_ = [("is_connected", ctypes.c_bool), ("refuses_frequencies", ctypes.c_bool), ("never_locks", ctypes.c_bool),
+                ("answers_to_lose", ctypes.c_int), ("frequency_mhz", ctypes.c_uint),
+                ("stored_power_code", ctypes.c_uint), ("active_power_code", ctypes.c_uint),
+                ("unit_type", ctypes.c_char * 4), ("is_transmitting", ctypes.c_bool), ("tune_count", ctypes.c_uint),
+                ("command_count", ctypes.c_uint), ("transmitting_mhz", ctypes.c_uint)]
+
+
+class Setup(ctypes.Structure):
+    _fields_ = [("frequency_mhz", ctypes.c_uint16), ("power_level", ctypes.c_uint8), ("is_on", ctypes.c_bool)]
+
+
+class Receiver:
+    """The receiver's VTX code with a VTX, behind a link like ELRS at 100 Hz with the ratio 1:32."""
+
+    REQUEST_MS, ANSWER_MS = 150, 1600
+
+    def __init__(self, library_path, loss_percent=0):
+        self.code = ctypes.CDLL(library_path)
+        self.vtx = FakeVtx.in_dll(self.code, "fake_vtx")
+        self.loss_percent = loss_percent
+        self.is_armed = False
+        self.is_linked = True
+        self.now_ms = 0
+        self.requests = collections.deque()  # (time of arrival, frame)
+        self.answers = collections.deque()
+        self._reply = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8))(self._on_reply)
+        self.code.fake_uart_reset()
+        self.code.fake_vtx_power_on()
+        self.code.vtx_remote_init()
+        self.code.vtx_control_init(ctypes.byref(Setup(0, 0, True)), 0)
+
+    def _is_lost(self):
+        return not self.is_linked or random.randrange(100) < self.loss_percent
+
+    def _travel(self, queue, frame, duration_ms):
+        if not self._is_lost():
+            start = max([self.now_ms] + [arrival for arrival, _ in queue])
+            queue.append((start + duration_ms, frame))
+
+    def _on_reply(self, frame):
+        self.answers = collections.deque(answer for answer in self.answers if answer[0] - self.now_ms < self.ANSWER_MS)
+        self._travel(self.answers, bytes(frame[: frame[1] + 2]), self.ANSWER_MS)
+
+    def push(self, frame):
+        self._travel(self.requests, frame, self.REQUEST_MS)
+
+    def pop(self):
+        if self.answers and self.answers[0][0] <= self.now_ms:
+            return self.answers.popleft()[1]
+        return None
+
+    def run_ms(self, duration_ms):
+        for _ in range(duration_ms):
+            self.now_ms += 1
+            if self.requests and self.requests[0][0] <= self.now_ms:
+                frame = self.requests.popleft()[1]
+                self.code.vtx_remote_handle(frame + bytes(64 - len(frame)), self.is_armed, self._reply)
+            self.code.vtx_control_poll(self.is_armed, self.now_ms)
+            self.code.vtx_remote_poll(self.is_armed, self._reply)
+            self.code.fake_vtx_run(self.now_ms)
+
+
+class Radio:
+    """The part of EdgeTX that the script uses. Anything else makes the script fail."""
+
+    def __init__(self, receiver):
+        self.receiver = receiver
+        self.drawn = []
+        self.lua = lupa.LuaRuntime(encoding="latin-1", unpack_returned_tuples=True)
+        environment = self.lua.globals()
+        environment.bit32 = self.lua.execute(BIT32)
+        environment.getTime = lambda: 5000 + receiver.now_ms // 10
+        environment.crossfireTelemetryPush = self._push
+        environment.crossfireTelemetryPop = self._pop
+        environment.LCD_W, environment.LCD_H = WIDTH, HEIGHT
+        for name, value in {**EVENTS, **COLORS, **FLAGS}.items():
+            environment[name] = value
+        environment.lcd = self.lua.table(clear=self._clear, drawText=self._text, drawFilledRectangle=self._rectangle)
+        self.script = self.lua.execute((TOOLS / "edgetx" / "ctmvtx.lua").read_text())
+        self.script.init()
+        self.event()
+
+    def _clear(self, color):
+        self.drawn = [("rectangle", 0, 0, WIDTH, HEIGHT, color)]
+
+    def _rectangle(self, x, y, w, h, color):
+        assert all(isinstance(value, int) for value in (x, y, w, h))
+        assert x >= 0 and y >= 0 and x + w <= WIDTH and y + h <= HEIGHT, f"{x} {y} {w} {h} is not on the screen"
+        self.drawn.append(("rectangle", x, y, w, h, color))
+
+    def _text(self, x, y, text, flags):
+        assert isinstance(x, int) and isinstance(y, int)
+        self.drawn.append(("text", x, y, text, flags))
+
+    def _push(self, frame_type, payload):
+        body = bytes([frame_type]) + bytes(payload[i] for i in range(1, len(payload) + 1))
+        self.receiver.push(bytes([0xEE, len(body) + 1]) + body + bytes([usb_update.crc8(body)]))
+        return True
+
+    def _pop(self):
+        frame = self.receiver.pop()
+        return None if frame is None else (frame[2], self.lua.table(*frame[3:-1]))
+
+    def event(self, name=None, touch=None):
+        touch_state = self.lua.table(x=touch[0], y=touch[1], tapCount=1) if touch else None
+        return self.script.run(EVENTS[name] if name else 0, touch_state)
+
+    def wait(self, seconds, until=lambda: False):
+        for _ in range(int(seconds * 20)):
+            self.receiver.run_ms(50)
+            self.event()
+            if until():
+                return True
+        return False
+
+    # ------------------------------------------------------------ what a person sees and does
+
+    def texts(self):
+        return [item[3] for item in self.drawn if item[0] == "text"]
+
+    def headline(self):
+        return self.texts()[1]
+
+    def message(self):
+        return self.texts()[-1]
+
+    def color_of(self, text):
+        index = next(i for i, item in enumerate(self.drawn) if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
+        return self.drawn[index - 1][5]
+
+    def tap(self, text):
+        x, y = next(item[1:3] for item in self.drawn if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
+        self.event("EVT_TOUCH_TAP", (x, y + 5))
+        self.event()
+
+    def selected(self):
+        """The orange frame comes right before the button and its text."""
+        index = next(i for i, item in enumerate(self.drawn) if item[-1] == COLORS["ORANGE"])
+        return self.drawn[index + 2][3]
+
+    def turn_to(self, text):
+        for _ in range(100):
+            if self.selected() == text:
+                return
+            self.event("EVT_VIRTUAL_NEXT")
+        raise AssertionError(f"the wheel does not reach {text}")
+
+    def choose(self, text):
+        self.turn_to(text)
+        self.event("EVT_VIRTUAL_ENTER")
+        self.event()
+
+    def save_picture(self, path):
+        from PIL import Image, ImageDraw, ImageFont
+        scale = 2
+        image = Image.new("RGB", (WIDTH * scale, HEIGHT * scale))
+        draw = ImageDraw.Draw(image)
+        for item in self.drawn:
+            if item[0] == "rectangle":
+                _, x, y, w, h, color = item
+                draw.rectangle((x * scale, y * scale, (x + w) * scale - 1, (y + h) * scale - 1), fill=f"#{color:06X}")
+                continue
+            _, x, y, text, flags = item
+            size = 32 if flags & FLAGS["DBLSIZE"] else 24 if flags & FLAGS["MIDSIZE"] else 16
+            anchor = "ma" if flags & FLAGS["CENTER"] else "ra" if flags & FLAGS["RIGHT"] else "la"
+            draw.text((x * scale, y * scale), text, fill=f"#{flags & 0xFFFFFF:06X}", anchor=anchor,
+                      font=ImageFont.truetype("DejaVuSans.ttf", size * scale))
+        image.save(path)
+
+
+def is_done(radio):
+    return lambda: "Done" in radio.message()
+
+
+def test_channel_by_touch(library):
+    radio = Radio(Receiver(library))
+    assert radio.headline() == "No contact yet"
+    radio.wait(6)
+    assert "itself" in radio.headline() and radio.message() == "Ready", radio.texts()
+    radio.tap("5800")
+    assert radio.color_of("5800") == COLORS["YELLOW"], "on its way, not confirmed yet"
+    assert radio.wait(20, is_done(radio)), radio.message()
+    assert radio.receiver.vtx.transmitting_mhz == 5800
+    assert radio.headline() == "F4  5800 MHz  ON"
+    assert radio.color_of("5800") == COLORS["DARKGREEN"]
+
+
+def test_everything_by_wheel(library):
+    radio = Radio(Receiver(library))
+    radio.wait(6)
+    radio.choose("5658")
+    assert radio.wait(20, is_done(radio)), radio.message()
+    radio.wait(6)
+    radio.choose("P1")
+    assert radio.wait(20, is_done(radio)), radio.message()
+    assert radio.receiver.vtx.active_power_code == 0
+    assert radio.headline() == "R1  5658 MHz  P1  ON"
+    radio.wait(6)
+    radio.choose("OFF")
+    assert radio.wait(20, is_done(radio)), radio.message()
+    assert radio.receiver.vtx.transmitting_mhz == 0 and radio.headline() == "VTX OFF"
+    radio.wait(6)
+    radio.choose("ON")
+    assert radio.wait(20, is_done(radio)), radio.message()
+    assert radio.receiver.vtx.transmitting_mhz == 5658
+    assert "P4" not in radio.texts(), "the receiver does not allow level 4"
+    assert radio.event("EVT_VIRTUAL_EXIT") == 1
+
+
+def test_typed_frequency(library):
+    radio = Radio(Receiver(library))
+    radio.wait(6)
+    for press in (radio.tap, radio.choose):
+        press("Type MHz")
+        for key in ("9", "9", "Del", "9", "9", "9", "9"):
+            press(key)
+        assert "9999" in radio.texts()
+        press("OK")
+        assert "Only 5645 to 5945" in radio.message()
+        frequency = 5801 if press == radio.tap else 5777
+        for key in str(frequency):
+            press(key)
+        press("OK")
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert radio.receiver.vtx.transmitting_mhz == frequency
+        radio.wait(6)
+    radio.tap("Type MHz")
+    assert radio.event("EVT_VIRTUAL_EXIT") == 0, "back to the table first"
+    assert radio.event("EVT_VIRTUAL_EXIT") == 1
+
+
+def test_page_buttons(library):
+    radio = Radio(Receiver(library))
+    seen = []
+    for _ in range(6):
+        seen.append(radio.selected())
+        radio.event("EVT_VIRTUAL_NEXT_PAGE")
+    assert seen == ["5865", "5733", "5705", "5740", "5658", "Type MHz"] and radio.selected() == "5865"
+    radio.event("EVT_VIRTUAL_PREV_PAGE")
+    assert radio.selected() == "Type MHz"
+
+
+def test_bad_link(library):
+    for loss in (20, 40):
+        good = 0
+        for _ in range(10):
+            radio = Radio(Receiver(library, loss))
+            radio.wait(15)
+            radio.tap("5880")
+            is_confirmed = radio.wait(45, is_done(radio))
+            assert not is_confirmed or radio.receiver.vtx.transmitting_mhz == 5880
+            assert radio.receiver.vtx.tune_count <= 1, "a repeated request may tune only once"
+            good += is_confirmed
+        assert good >= 8, f"{good} of 10 at {loss} % loss"
+        print(f"   {loss} % loss: {good} of 10 confirmed")
+
+
+def test_never_claims_what_is_not_confirmed(library):
+    radio = Radio(Receiver(library))
+    radio.wait(6)
+    radio.receiver.is_armed = True
+    radio.tap("5800")  # the script does not know yet that the model is armed
+    radio.wait(10, lambda: "disarm" in radio.message())
+    assert "disarm" in radio.message() and radio.receiver.vtx.tune_count == 0
+    radio.wait(12)
+    assert "Armed" in radio.message(), radio.message()
+    radio.tap("5800")
+    assert "disarm" in radio.message()
+    radio.receiver.is_armed = False
+    radio.wait(15)
+
+    radio.receiver.vtx.refuses_frequencies = True
+    radio.tap("5800")
+    radio.wait(20, lambda: "refused" in radio.message())
+    assert "refused" in radio.message()
+    radio.receiver.vtx.refuses_frequencies = False
+    radio.wait(6)
+
+    radio.receiver.vtx.is_connected = False
+    radio.tap("5800")
+    radio.wait(20, lambda: "not answer" in radio.message())
+    assert "not answer" in radio.message() and radio.headline() == "Not confirmed", radio.headline()
+    radio.receiver.vtx.is_connected = True
+
+    radio.receiver.is_linked = False
+    radio.wait(40)
+    assert radio.headline() == "Contact lost" and "No answer" in radio.message()
+    radio.tap("5880")
+    radio.wait(35, lambda: "No answer" in radio.message())
+    assert "No answer" in radio.message()
+
+
+def save_pictures(library, folder):
+    radio = Radio(Receiver(library))
+    radio.wait(6)
+    radio.choose("5800")
+    radio.wait(20, is_done(radio))
+    radio.wait(6)
+    radio.tap("P2")
+    radio.wait(20, is_done(radio))
+    radio.save_picture(folder / "vtx-table.png")
+    radio.wait(6)
+    radio.tap("Type MHz")
+    for key in "576":
+        radio.tap(key)
+    radio.save_picture(folder / "vtx-keypad.png")
+
+
+def main():
+    random.seed(1)
+    for test in (test_channel_by_touch, test_everything_by_wheel, test_typed_frequency, test_page_buttons,
+                 test_bad_link, test_never_claims_what_is_not_confirmed):
+        test(sys.argv[1])
+        print("ok", test.__name__)
+    if len(sys.argv) > 2:
+        save_pictures(sys.argv[1], pathlib.Path(sys.argv[2]))
+
+
+if __name__ == "__main__":
+    main()

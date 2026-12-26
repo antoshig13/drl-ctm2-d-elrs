@@ -31,7 +31,11 @@ WATCHDOG_ACCEPTS_US = 3000
 STEPS_AFTER_EVENT = 6
 
 IRQ_SYSTICK = -1
-IRQ_LPUART0, IRQ_UART0, IRQ_PIT2, IRQ_PORTD = 30, 31, 50, 62
+IRQ_LPUART0, IRQ_UART0, IRQ_UART2, IRQ_PIT2, IRQ_PORTD = 30, 31, 35, 50, 62
+
+UART0, UART1, UART2 = 0x4006A000, 0x4006B000, 0x4006C000
+UART_C2, UART_S1, UART_D = 3, 4, 7
+C2_TRANSMIT_INTERRUPTS, C2_RECEIVE_INTERRUPT = 0xC0, 0x20
 
 SAVED_REGISTERS = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
                    UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
@@ -55,7 +59,11 @@ class Mk22:
         self.flash_command_count = 0
         self.console = bytearray()
         self.fc_output = bytearray()
-        self.fc_input = bytearray()
+        self.fc_input = bytearray()  # UART0: from the flight controller with CRSF, from the EC with SBUS
+        self.ec_output = bytearray()
+        self.console_input = bytearray()
+        self.vtx_input = bytearray()
+        self.vtx_output = bytearray()
         self.now_us = 0.0
         self.reset()
 
@@ -141,8 +149,10 @@ class Mk22:
                 self.busy_steps = STEPS_AFTER_EVENT  # the firmware has to find it by polling
         if self.registers.get(0x4002A008, 0) & 0x00800000:  # LPUART0 transmit interrupt
             self.pending.add(IRQ_LPUART0)
-        if self.fc_input:
-            self.pending.add(IRQ_UART0)
+        for uart, irq, received in ((UART0, IRQ_UART0, self.fc_input), (UART2, IRQ_UART2, self.vtx_input)):
+            control = self.registers.get(uart + UART_C2, 0)
+            if control & C2_TRANSMIT_INTERRUPTS or (received and control & C2_RECEIVE_INTERRUPT):
+                self.pending.add(irq)
 
     def _update_watchdog(self):
         if self.watchdog_refreshed_us is not None and self.now_us - self.watchdog_refreshed_us >= WATCHDOG_ACCEPTS_US:
@@ -159,7 +169,7 @@ class Mk22:
             self.watchdog_refreshed_us = self.now_us
 
     def _run_interrupts(self):
-        for irq in (IRQ_LPUART0, IRQ_UART0, IRQ_SYSTICK, IRQ_PORTD, IRQ_PIT2):
+        for irq in (IRQ_LPUART0, IRQ_UART0, IRQ_UART2, IRQ_SYSTICK, IRQ_PORTD, IRQ_PIT2):
             if irq not in self.pending or self.cpu.reg_read(UC_ARM_REG_PRIMASK) & 1:
                 continue
             if self.cpu.reg_read(UC_ARM_REG_BASEPRI) != 0 and irq in (IRQ_PORTD, IRQ_PIT2):
@@ -224,11 +234,13 @@ class Mk22:
             return 0x80020000
         if address == 0x4002C038:  # SPI0_POPR
             return self.spi_received
-        if address in (0x4006A004, 0x4006B004):  # UART_S1: transmitter empty, maybe data
-            has_input = address == 0x4006A004 and self.fc_input
-            return 0xC0 | (0x20 if has_input else 0)
-        if address == 0x4006A007:
-            return self.fc_input.pop(0) if self.fc_input else 0
+        uart_inputs = {UART0: self.fc_input, UART1: self.console_input, UART2: self.vtx_input}
+        if address & ~0xFFF in uart_inputs:
+            received = uart_inputs[address & ~0xFFF]
+            if address & 0xFFF == UART_S1:  # transmitter empty, maybe data
+                return 0xC0 | (0x20 if received else 0)
+            if address & 0xFFF == UART_D:
+                return received.pop(0) if received else 0
         if address == 0x4002A004:  # LPUART0_STAT
             return 0x00C00000
         if address & ~0x1FF == 0x400FF000 and address & 0x3F == 0x10:  # GPIO_PDIR
@@ -269,8 +281,13 @@ class Mk22:
             self.registers[address] = value
         elif address == 0x4002C034:  # SPI0_PUSHR
             self.spi_received = self.radio.exchange(value & 0xFF) if self.radio is not None else 0
-        elif address == 0x4006B007:
+        elif address == UART1 + UART_D:
             self.console.append(value)
+        elif address == UART0 + UART_D:
+            assert self.gpio[1] >> 19 & 1, "PTB19 has to be high while the EC port transmits"
+            self.ec_output.append(value)
+        elif address == UART2 + UART_D:
+            self.vtx_output.append(value)
         elif address == 0x4002A00C:
             self.fc_output.append(value & 0xFF)
         elif address & ~0x1FF == 0x400FF000:
@@ -285,7 +302,7 @@ class Mk22:
         elif address == 0x40052000:
             self.registers[address] = value
             self.watchdog_restarted_us = self.now_us
-        elif address == 0x4006A005:  # UART0_S2 has flags, keep only the settings
+        elif address == UART0 + 5:  # UART0_S2 has flags, keep only the settings
             self.registers[address] = value & 0x3F
         else:
             self.registers[address] = value

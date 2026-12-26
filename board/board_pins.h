@@ -30,13 +30,34 @@ typedef struct
 #define RADIO_DIO1_IRQ PORTD_IRQn
 #define RADIO_SPI_FUNCTION PIN_FUNCTION_ALT2
 
-/* Flight controller: LPUART0 transmits through an inverter, UART0 receives on its TX pin. */
+/*
+ * Flight controller: LPUART0 transmits through an inverter. With CRSF, UART0 receives on its TX
+ * pin. With SBUS, which has no way back, the same UART talks to the EC instead.
+ */
 #define PIN_FC_TX ((board_pin_t){PORTC, GPIOC, 17})
 #define PIN_FC_RX ((board_pin_t){PORTD, GPIOD, 7})
 #define FC_UART_FUNCTION PIN_FUNCTION_ALT3
 
 /* The inverter between PTC17 and the flight controller. Set to 0 if you bypass it. */
 #define FC_TX_HAS_INVERTER 1
+
+/*
+ * EC on the flight controller board, UART0: PTD7 goes to PB13 of the EC and PTD6 to PB12.
+ * The original firmware drives PTB19 high while it transmits. What it does is not known.
+ */
+#define PIN_EC_TX ((board_pin_t){PORTD, GPIOD, 7})
+#define PIN_EC_RX ((board_pin_t){PORTD, GPIOD, 6})
+#define PIN_EC_TX_ACTIVE ((board_pin_t){PORTB, GPIOB, 19})
+#define EC_UART_FUNCTION PIN_FUNCTION_ALT3
+
+/*
+ * Video transmitter on UART2: PTD3 (ball C6) to RB10 of the dsPIC, PTD2 (ball A6) to RB11.
+ * PTC2 looks like a second way to switch the VTX off. Where it goes is not known, so this
+ * firmware leaves it alone.
+ */
+#define PIN_VTX_TX ((board_pin_t){PORTD, GPIOD, 3})
+#define PIN_VTX_RX ((board_pin_t){PORTD, GPIOD, 2})
+#define VTX_UART_FUNCTION PIN_FUNCTION_ALT3
 
 /* Debug console on UART1 */
 #define PIN_CONSOLE_RX ((board_pin_t){PORTC, GPIOC, 3})
