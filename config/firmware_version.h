@@ -1,0 +1,21 @@
+/* Version reported to the radio and embedded in every firmware image. */
+#ifndef FIRMWARE_VERSION_H
+#define FIRMWARE_VERSION_H
+
+#define FIRMWARE_VERSION_MAJOR 1
+#define FIRMWARE_VERSION_MINOR 0
+#define FIRMWARE_VERSION_PATCH 6
+
+#define FIRMWARE_VERSION_NUMBER \
+    ((FIRMWARE_VERSION_MAJOR << 16) | (FIRMWARE_VERSION_MINOR << 8) | FIRMWARE_VERSION_PATCH)
+
+#define VERSION_STRINGIFY_(value) #value
+#define VERSION_STRINGIFY(value) VERSION_STRINGIFY_(value)
+#define FIRMWARE_VERSION_TEXT                 \
+    VERSION_STRINGIFY(FIRMWARE_VERSION_MAJOR) \
+    "." VERSION_STRINGIFY(FIRMWARE_VERSION_MINOR) "." VERSION_STRINGIFY(FIRMWARE_VERSION_PATCH)
+
+/* The ELRS release whose over-the-air protocol this firmware speaks. */
+#define ELRS_COMPATIBLE_VERSION_NUMBER 0x00040000U
+
+#endif

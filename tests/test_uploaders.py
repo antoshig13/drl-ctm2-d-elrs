@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Runs both uploaders against the receiver's update code, over a link that loses frames.
+
+usage: test_uploaders.py libfirmware_update.so      (needs: pip install lupa)
+"""
+import collections
+import ctypes
+import pathlib
+import random
+import struct
+import sys
+
+import lupa
+
+TOOLS = pathlib.Path(__file__).resolve().parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+import usb_update  # noqa: E402  (the path has to be set first)
+
+STAGING = 0x40000
+READY_TO_INSTALL = 2
+
+
+class Receiver:
+    """The update code of the firmware behind a slow link with loss."""
+
+    def __init__(self, library_path, loss_percent):
+        self.code = ctypes.CDLL(library_path)
+        self.code.fake_flash_at.restype = ctypes.POINTER(ctypes.c_uint8)
+        self.code.fake_flash_reset()
+        self.code.firmware_update_init()
+        self.loss_percent = loss_percent
+        self.answers = collections.deque()
+        self.requests = collections.deque()
+        self.is_armed = False
+        self.now_s = 0.0
+        self._reply = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8))(self._on_reply)
+
+    def _is_lost(self):
+        return random.randrange(100) < self.loss_percent
+
+    def _on_reply(self, frame):
+        answer = bytes(frame[: frame[1] + 2])
+        if not self._is_lost():
+            self.answers.append(answer)
+
+    def push(self, frame):
+        self.requests.append(frame)
+        assert len(self.requests) <= 8, "the transmitter would run out of buffer"
+
+    def pass_time(self, seconds):
+        self.now_s += seconds
+        if self.requests and random.randrange(3) == 0:  # one request every few passes
+            frame = self.requests.popleft()
+            if not self._is_lost():
+                self.code.firmware_update_handle(frame + bytes(64 - len(frame)), self.is_armed, self._reply)
+
+    def is_ready(self):
+        return self.code.firmware_update_state() == READY_TO_INSTALL
+
+    def staged(self, size):
+        return bytes(self.code.fake_flash_at(STAGING)[:size])
+
+
+class UsbPort:
+    def __init__(self, receiver):
+        self.receiver = receiver
+
+    def read(self):
+        self.receiver.pass_time(0.02)
+        return self.receiver.answers.popleft() if self.receiver.answers else b""
+
+    def write(self, data):
+        self.receiver.push(data)
+
+
+class EdgeTx:
+    """The functions of EdgeTX that the script uses."""
+
+    def __init__(self, receiver, image):
+        self.receiver = receiver
+        self.image = image
+        self.position = 0
+        self.texts = []
+        self.lua = lupa.LuaRuntime(encoding="latin-1", unpack_returned_tuples=True)
+        environment = self.lua.globals()
+        environment.bit32 = self.lua.execute(BIT32)
+        environment.getTime = lambda: int(receiver.now_s * 100)
+        environment.crossfireTelemetryPush = self._push
+        environment.crossfireTelemetryPop = self._pop
+        environment.lcd = self.lua.table(clear=self.texts.clear, drawText=lambda x, y, text, flags: self.texts.append(text))
+        environment.io = self.lua.table(open=lambda path, mode: image is not None, close=lambda file: None,
+                                        seek=self._seek, read=self._read)
+        self.script = self.lua.execute((TOOLS / "edgetx" / "ctmupd.lua").read_text())
+
+    def _seek(self, _file, position):
+        self.position = position
+
+    def _read(self, _file, length):
+        data = self.image[self.position : self.position + length]
+        self.position += length
+        return data.decode("latin-1")
+
+    def _push(self, frame_type, payload):
+        if len(self.receiver.requests) >= 6:
+            return False
+        body = bytes([frame_type]) + bytes(payload[i] for i in range(1, len(payload) + 1))
+        self.receiver.push(bytes([0xEE, len(body) + 1]) + body + bytes([usb_update.crc8(body)]))
+        return True
+
+    def _pop(self):
+        if not self.receiver.answers:
+            return None
+        frame = self.receiver.answers.popleft()
+        return frame[2], self.lua.table(*frame[3:-1])
+
+    def run(self, limit_s=3600):
+        self.script.init()
+        while "Press EXIT" not in self.texts and self.receiver.now_s < limit_s:
+            self.receiver.pass_time(0.03)
+            self.script.run(0)
+        return self.texts[1]
+
+
+# EdgeTX has this library, the Lua version used here may not.
+BIT32 = """
+local M = 0xFFFFFFFF
+return {
+  band = function(a, b) return a & b end,
+  bxor = function(a, b) return (a ~ b) & M end,
+  bnot = function(a) return ~a & M end,
+  rshift = function(a, n) return (a & M) >> n end,
+}
+"""
+
+
+def make_image(product=0x43544D31):
+    image = bytearray(random.randbytes(15004))
+    image[0x400:0x418] = struct.pack("<IIIIII", 0x4D545243, product, 0xFFFFFFFF, 0xFFFFFFFE, 1, len(image))
+    return bytes(image)
+
+
+def test_usb_uploader(library):
+    for loss in (0, 5, 25):
+        receiver, image = Receiver(library, loss), make_image()
+        usb_update.Updater(UsbPort(receiver), image, clock=lambda: receiver.now_s).run()
+        assert receiver.is_ready() and receiver.staged(len(image)) == image
+        print(f"   {loss:2d} % loss: {receiver.now_s:.0f} s")
+
+
+def test_usb_uploader_reports_errors(library):
+    receiver = Receiver(library, 0)
+    try:
+        usb_update.Updater(UsbPort(receiver), make_image(product=1), clock=lambda: receiver.now_s).run()
+        raise AssertionError("the wrong image was accepted")
+    except usb_update.UpdateError as error:
+        assert "another receiver" in str(error)
+
+
+def test_edgetx_script(library):
+    for loss in (0, 5, 25):
+        receiver, image = Receiver(library, loss), make_image()
+        text = EdgeTx(receiver, image).run()
+        assert receiver.is_ready() and receiver.staged(len(image)) == image, text
+        assert "Done" in text or "No answer" in text, text
+        print(f"   {loss:2d} % loss: {receiver.now_s:.0f} s, '{text}'")
+
+
+def test_edgetx_script_reports_errors(library):
+    assert "another receiver" in EdgeTx(Receiver(library, 0), make_image(product=1)).run()
+    assert "Missing" in EdgeTx(Receiver(library, 0), None).run()
+    armed = Receiver(library, 0)
+    armed.is_armed = True
+    assert "Disarm" in EdgeTx(armed, make_image()).run()
+    assert "No answer" in EdgeTx(Receiver(library, 100), make_image()).run()
+
+
+def main():
+    random.seed(1)
+    for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script,
+                 test_edgetx_script_reports_errors):
+        test(sys.argv[1])
+        print("ok", test.__name__)
+
+
+if __name__ == "__main__":
+    main()
