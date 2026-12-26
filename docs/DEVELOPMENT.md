@@ -40,8 +40,8 @@ The transmitter needs **ELRS 4.x**. ELRS 3.x uses a different packet format.
 4. *Project > Build*. The files appear in `Debug/`:
    - `elrs-rx-mk22.axf`, `.hex`, `.bin`: the complete firmware, for SWD
    - `elrs-rx-mk22_ota.bin`: only for updates over the air
-5. Connect the SWD probe (SWDIO, SWCLK, GND), power the board and press
-   *Debug*. The IDE finds the probe, programs the flash and starts the firmware.
+5. Connect the SWD probe (SWDIO, SWCLK, GND), power the board from the drone battery
+   with the propellers off, and press *Debug*. The IDE finds the probe, programs the flash and starts the firmware.
 
 If the project shows an SDK version warning, accept the version you have installed.
 

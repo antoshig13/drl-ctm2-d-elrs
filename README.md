@@ -13,6 +13,7 @@ This page explains how to flash it. To change or build the code in MCUXpresso ID
 - **Receiver:** the DRL CTM2-D board (from the DRL Racer4) with an NXP **MK22FN512CAP12** chip and a Semtech **SX1262** radio. Don't flash any other board, because the wiring will differ.
 - **Transmitter:** a 900 MHz module with **ELRS 4.x**, set to **FCC915**. ELRS 3.x and 2.4 GHz modules won't connect. Only transmit on 915 MHz where it is allowed.
 - **Debug probe:** an SWD probe that pyOCD supports, such as a CMSIS-DAP probe, ST-Link or J-Link.
+- **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this project: **Code > Download ZIP**, then unpack it.
 
 ## 1. Install pyOCD
@@ -23,7 +24,14 @@ python -m pip install pyocd
 
 ## 2. Connect the probe
 
-You only need three wires: **SWDIO**, **SWCLK** and **GND**. With the power off, connect them to the pads on the edge of the board:
+**The board needs its own power while you flash it, because the probe doesn't supply any.** Leave the receiver installed in the drone and power it from the drone battery.
+
+> ⚠️ The whole drone is live while the battery is plugged in. Before you plug it in:
+> - Take the propellers off.
+> - Fit all antennas, including the video transmitter's.
+> - Don't connect the probe's 3.3 V or 5 V output to the board.
+
+You only need three wires: **SWDIO**, **SWCLK** and **GND**. With the battery unplugged, connect them to the pads on the edge of the board:
 
 ![SWD pads on the edge of the DRL CTM2-D, from VTref at the top to nReset at the bottom](docs/images/swd-pinout.jpg)
 
@@ -35,7 +43,7 @@ You only need three wires: **SWDIO**, **SWCLK** and **GND**. With the power off,
 
 Some probes, such as J-Link, also need **VTref** (pad 1) to sense the board's voltage.
 
-Fit the antenna, then power the receiver the way it is normally powered. Don't power it from the probe.
+Then plug in the drone battery and leave it plugged in until flashing has finished. The video transmitter can get hot, so don't leave the drone powered longer than you need.
 
 ## 3. Flash the firmware
 
@@ -45,7 +53,7 @@ Open a terminal in the unpacked project folder and run:
 pyocd flash -t k22f firmware/elrs-rx-mk22-v1.0.6.hex
 ```
 
-If the chip is locked, pyOCD erases it first. When it has finished, switch the receiver off and on. The **blue LED flashes fast**, which means it is ready to bind.
+If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind.
 
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
