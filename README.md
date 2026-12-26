@@ -15,9 +15,9 @@ This page explains how to flash it. To change or build the code in MCUXpresso ID
 
 ## Download
 
-**[⬇️ Download firmware 1.0.6 (zip with the hex)](https://github.com/antoshig13/drl-ctm2-d-elrs/raw/main/firmware/elrs-rx-mk22-v1.0.6.zip)**
+**[⬇️ Download the firmware: elrs-rx-mk22-v1.0.6.hex](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/download/v1.0.6/elrs-rx-mk22-v1.0.6.hex)** ([release 1.0.6](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/tag/v1.0.6))
 
-The hex is also in the [`firmware`](firmware) folder: open [`elrs-rx-mk22-v1.0.6.hex`](firmware/elrs-rx-mk22-v1.0.6.hex) and press **Download raw file**.
+The hex is also in the [`firmware`](firmware) folder, together with a [zip](https://github.com/antoshig13/drl-ctm2-d-elrs/raw/main/firmware/elrs-rx-mk22-v1.0.6.zip) that adds the recovery and diagnostic tools.
 
 ## Check your parts first
 
@@ -64,7 +64,7 @@ Open a terminal in the unpacked project folder and run this:
 pyocd flash -t k22f firmware/elrs-rx-mk22-v1.0.6.hex
 ```
 
-If you only downloaded the firmware zip, open the terminal in its unpacked folder and leave out `firmware/` and `tools/` in the commands.
+If you only downloaded the hex or the zip, open the terminal in the folder with the hex and leave out `firmware/` and `tools/` in the commands. The recovery and diagnostic commands below need the zip or the whole project.
 
 If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind.
 
