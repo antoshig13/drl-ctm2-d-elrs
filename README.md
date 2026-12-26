@@ -23,15 +23,23 @@ python -m pip install pyocd
 
 ## 2. Connect the probe
 
-With the power off, connect the probe to the receiver's SWD header:
+With the power off, connect the probe to the SWD pads on the edge of the board. Hold the board as in the photo, with the mounting hole between the fifth and sixth pad:
 
-| Probe | Receiver |
-| --- | --- |
-| SWDIO | SWDIO |
-| SWCLK | SWCLK |
-| GND | GND |
-| VTref | VTref |
-| RESET | nRESET (recommended) |
+![SWD pads on the edge of the DRL CTM2-D, from VTref at the top to nReset at the bottom](docs/images/swd-pinout.jpg)
+
+| Pad, top to bottom | Signal | Connect to the probe's |
+| --- | --- | --- |
+| 1 | VTref | VTref |
+| 2 | SWDIO / TMS | SWDIO |
+| 3 | GND | GND |
+| 4 | SWCLK / TCK | SWCLK |
+| 5 | GND | not needed |
+| | *hole* | |
+| 6 | SWO / TDO | not needed |
+| 7 | NC | not connected |
+| 8 | NC / TDI | not needed |
+| 9 | GNDDetect | not needed |
+| 10 | nReset | RESET (recommended) |
 
 Fit the antenna, then power the receiver the way it is normally powered. Don't power it from the probe.
 
