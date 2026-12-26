@@ -23,23 +23,17 @@ python -m pip install pyocd
 
 ## 2. Connect the probe
 
-With the power off, connect the probe to the SWD pads on the edge of the board. Hold the board as in the photo, with the mounting hole between the fifth and sixth pad:
+You only need three wires: **SWDIO**, **SWCLK** and **GND**. With the power off, connect them to the pads on the edge of the board:
 
 ![SWD pads on the edge of the DRL CTM2-D, from VTref at the top to nReset at the bottom](docs/images/swd-pinout.jpg)
 
-| Pad, top to bottom | Signal | Connect to the probe's |
-| --- | --- | --- |
-| 1 | VTref | VTref |
-| 2 | SWDIO / TMS | SWDIO |
-| 3 | GND | GND |
-| 4 | SWCLK / TCK | SWCLK |
-| 5 | GND | not needed |
-| | *hole* | |
-| 6 | SWO / TDO | not needed |
-| 7 | NC | not connected |
-| 8 | NC / TDI | not needed |
-| 9 | GNDDetect | not needed |
-| 10 | nReset | RESET (recommended) |
+| Pad, counted from the top | Connect to the probe's |
+| --- | --- |
+| 2: SWDIO | SWDIO |
+| 3: GND | GND |
+| 4: SWCLK | SWCLK |
+
+Some probes, such as J-Link, also need **VTref** (pad 1) to sense the board's voltage.
 
 Fit the antenna, then power the receiver the way it is normally powered. Don't power it from the probe.
 
@@ -59,7 +53,7 @@ If you get *No cores were discovered*, *secure state* or *mass erase failed*, ru
 pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.0.6.hex
 ```
 
-If your probe has no reset wire, connect nRESET to GND by hand and remove that wire when the script tells you to.
+Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
 
 ## 4. Bind it to your transmitter
 
