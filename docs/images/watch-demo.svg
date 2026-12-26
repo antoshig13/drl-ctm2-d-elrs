@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="64" viewBox="0 0 480 64" role="img" aria-label="Watch the demo on YouTube">
+  <rect width="480" height="64" rx="10" fill="#d90000"/>
+  <path d="M84 18v28l24-14z" fill="#fff"/>
+  <text x="124" y="40" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="23" font-weight="700">Watch the demo on YouTube</text>
+</svg>
