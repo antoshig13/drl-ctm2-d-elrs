@@ -2,6 +2,8 @@
 
 Firmware 1.0.6 turns the DRL CTM2-D receiver board into a 915 MHz ExpressLRS (ELRS) 4.x receiver that sends SBUS to your flight controller. It is an unofficial community project, not affiliated with DRL or the ExpressLRS team, and has been tested on one real board so far. Use it at your own risk.
 
+▶️ **[Watch a demo of it working](https://youtube.com/shorts/cYCLn4EP-Qk)**
+
 > 🚧 **VTX support is a work in progress.** Version 1.0.6 does not control the video transmitter yet, so set its channel and power another way.
 
 This page explains how to flash it. To change or build the code in MCUXpresso IDE, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
