@@ -13,13 +13,19 @@ This page explains how to flash it. To change or build the code in MCUXpresso ID
 
 > ⚠️ **Take the propellers off** and leave them off until you have finished step 6. Flashing erases the original DRL firmware, and this project has no copy of it.
 
+## Download
+
+**[⬇️ Download firmware 1.0.6 (zip with the hex)](https://github.com/antoshig13/drl-ctm2-d-elrs/raw/main/firmware/elrs-rx-mk22-v1.0.6.zip)**
+
+The hex is also in the [`firmware`](firmware) folder: open [`elrs-rx-mk22-v1.0.6.hex`](firmware/elrs-rx-mk22-v1.0.6.hex) and press **Download raw file**.
+
 ## Check your parts first
 
 - **Receiver:** the DRL CTM2-D board (from the DRL Racer4) with an NXP **MK22FN512CAP12** chip and a Semtech **SX1262** radio. Don't flash any other board, because the wiring will differ.
 - **Transmitter:** a 900 MHz module with **ELRS 4.x**, set to **FCC915**. ELRS 3.x and 2.4 GHz modules won't connect. Only transmit on 915 MHz where it is allowed.
 - **Debug probe:** an SWD probe that pyOCD supports, such as a CMSIS-DAP probe, ST-Link or J-Link.
 - **Drone battery:** the board is powered from the drone while you flash it.
-- **Computer:** Python 3 and this project: **Code > Download ZIP**, then unpack it.
+- **Computer:** Python 3 and the [firmware download](#download) or this whole project (**Code > Download ZIP**), unpacked.
 
 ## 1. Install pyOCD
 
@@ -52,11 +58,13 @@ Then plug in the drone battery and leave it plugged in until flashing has finish
 
 ## 3. Flash the firmware
 
-Open a terminal in the unpacked project folder and run:
+Open a terminal in the unpacked project folder and run this:
 
 ```
 pyocd flash -t k22f firmware/elrs-rx-mk22-v1.0.6.hex
 ```
+
+If you only downloaded the firmware zip, open the terminal in its unpacked folder and leave out `firmware/` and `tools/` in the commands.
 
 If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind.
 
