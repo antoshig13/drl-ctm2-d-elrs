@@ -20,9 +20,9 @@ from test_uploaders import BIT32, TOOLS, usb_update
 EVENTS = {name: number for number, name in enumerate(
     ("EVT_VIRTUAL_NEXT", "EVT_VIRTUAL_PREV", "EVT_VIRTUAL_NEXT_PAGE", "EVT_VIRTUAL_PREV_PAGE", "EVT_VIRTUAL_ENTER",
      "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST"), start=1)}
-COLORS = {"BLACK": 0x000000, "WHITE": 0xFFFFFF, "DARKGREY": 0x404040, "DARKGREEN": 0x00A000, "DARKBLUE": 0x0000A0,
-          "YELLOW": 0xFFFF00, "ORANGE": 0xE5641E}
-FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27}
+COLORS = {"BLACK": 0x000000, "WHITE": 0xFFFFFF}
+BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xFFD21E, 0x2ECC71  # what the script makes of them with lcd.RGB
+FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27, "BOLD": 1 << 28}
 WIDTH, HEIGHT = 480, 272
 
 
@@ -146,7 +146,8 @@ class Radio:
         environment.LCD_W, environment.LCD_H = WIDTH, HEIGHT
         for name, value in {**EVENTS, **COLORS, **FLAGS}.items():
             environment[name] = value
-        environment.lcd = self.lua.table(clear=self._clear, drawText=self._text, drawFilledRectangle=self._rectangle)
+        environment.lcd = self.lua.table(clear=self._clear, drawText=self._text, drawFilledRectangle=self._rectangle,
+                                         drawFilledTriangle=self._triangle, RGB=lambda r, g, b: r << 16 | g << 8 | b)
         self.script = self.lua.execute((TOOLS / "edgetx" / "ctmvtx.lua").read_text())
         self.script.init()
         self.event()
@@ -158,6 +159,12 @@ class Radio:
         assert all(isinstance(value, int) for value in (x, y, w, h))
         assert x >= 0 and y >= 0 and x + w <= WIDTH and y + h <= HEIGHT, f"{x} {y} {w} {h} is not on the screen"
         self.drawn.append(("rectangle", x, y, w, h, color))
+
+    def _triangle(self, *arguments):
+        *corners, color = arguments
+        assert len(corners) == 6 and all(isinstance(value, int) for value in corners)
+        assert all(0 <= x < WIDTH for x in corners[::2]) and all(0 <= y < HEIGHT for y in corners[1::2]), corners
+        self.drawn.append(("triangle", *corners, color))
 
     def _text(self, x, y, text, flags):
         assert isinstance(x, int) and isinstance(y, int)
@@ -207,9 +214,9 @@ class Radio:
         self.event()
 
     def selected(self):
-        """The orange frame comes right before the button and its text."""
-        index = next(i for i, item in enumerate(self.drawn) if item[-1] == COLORS["ORANGE"])
-        return self.drawn[index + 2][3]
+        """The white frame comes right before the button and its text."""
+        index = next(i for i, item in enumerate(self.drawn) if item[0] == "rectangle" and item[-1] == COLORS["WHITE"])
+        return next(item[3] for item in self.drawn[index:] if item[0] == "text")
 
     def turn_to(self, text):
         for _ in range(100):
@@ -233,11 +240,16 @@ class Radio:
                 _, x, y, w, h, color = item
                 draw.rectangle((x * scale, y * scale, (x + w) * scale - 1, (y + h) * scale - 1), fill=f"#{color:06X}")
                 continue
+            if item[0] == "triangle":
+                corners = [(item[i] * scale, item[i + 1] * scale) for i in (1, 3, 5)]
+                draw.polygon(corners, fill=f"#{item[7]:06X}")
+                continue
             _, x, y, text, flags = item
             size = 32 if flags & FLAGS["DBLSIZE"] else 24 if flags & FLAGS["MIDSIZE"] else 16
             anchor = "ma" if flags & FLAGS["CENTER"] else "ra" if flags & FLAGS["RIGHT"] else "la"
             draw.text((x * scale, y * scale), text, fill=f"#{flags & 0xFFFFFF:06X}", anchor=anchor,
-                      font=ImageFont.truetype("DejaVuSans.ttf", size * scale))
+                      font=ImageFont.truetype("DejaVuSans-Bold.ttf" if flags & FLAGS["BOLD"] else "DejaVuSans.ttf",
+                                              size * scale))
         image.save(path)
 
 
@@ -252,11 +264,11 @@ def test_channel_by_touch(library):
     assert radio.headline() == "E3  5665 MHz  ON" and radio.message() == "Ready", "its own channel, nothing was sent"
     assert radio.receiver.vtx.tune_count == 0
     radio.tap("5800")
-    assert radio.color_of("5800") == COLORS["YELLOW"], "on its way, not confirmed yet"
+    assert radio.color_of("5800") == WANTED, "on its way, not confirmed yet"
     assert radio.wait(20, is_done(radio)), radio.message()
     assert radio.receiver.vtx.transmitting_mhz == 5800
     assert radio.headline() == "F4  5800 MHz  ON"
-    assert radio.color_of("5800") == COLORS["DARKGREEN"]
+    assert radio.color_of("5800") == CONFIRMED
 
 
 def test_everything_by_wheel(library):
@@ -290,7 +302,7 @@ def test_shows_the_current_frequency_when_opened(library):
 
     radio = Radio(receiver)  # closed and opened again
     radio.wait(4)
-    assert radio.headline() == "F4  5800 MHz  ON" and radio.color_of("5800") == COLORS["DARKGREEN"], radio.texts()
+    assert radio.headline() == "F4  5800 MHz  ON" and radio.color_of("5800") == CONFIRMED, radio.texts()
     assert receiver.vtx.tune_count == 1, "only read"
 
 
@@ -370,11 +382,11 @@ def test_led_page(library):
 
     for button, line in (("Pilot ON", "set pilot_mode 1"), ("Pilot OFF", "set pilot_mode 0")):
         radio.tap(button)
-        assert radio.color_of(button) == COLORS["YELLOW"]
+        assert radio.color_of(button) == WANTED
         assert radio.wait(20, is_done(radio)) and "restarts" in radio.message(), radio.message()
-        assert receiver.ec_lines.pop() == line and radio.color_of(button) == COLORS["DARKGREEN"]
+        assert receiver.ec_lines.pop() == line and radio.color_of(button) == CONFIRMED
         radio.wait(6)
-    assert radio.color_of("Pilot ON") != COLORS["DARKGREEN"]
+    assert radio.color_of("Pilot ON") != CONFIRMED
     assert receiver.vtx.tune_count == 0 and radio.event("EVT_VIRTUAL_EXIT") == 0
     assert radio.headline() == "E3  5665 MHz  ON", "back at the VTX"
 
@@ -393,7 +405,7 @@ def test_led_page_when_it_does_not_work(library):
     receiver.has_ec = False
     radio.tap("Pilot ON")
     assert radio.wait(20, lambda: "EC does not answer" in radio.message()), radio.message()
-    assert radio.color_of("Pilot ON") == COLORS["DARKGREY"]
+    assert radio.color_of("Pilot ON") == BUTTON
     receiver.has_ec = True
     radio.wait(6)
 

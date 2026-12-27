@@ -29,6 +29,16 @@ local MIN_MHZ, MAX_MHZ = 5645, 5945
 -- What the LED page starts with, 0 to 255. Which colors and patterns exist is up to the LED controller.
 local led = { color = 0, brightness = 50, pattern = 0, speed = 30 }
 
+-- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
+-- the selected button, yellow is on its way, green is confirmed.
+local BACKGROUND = lcd.RGB(0x0A, 0x0A, 0x0C)
+local STRIPE = lcd.RGB(0x3A, 0x3B, 0x40)
+local RED = lcd.RGB(0xD0, 0x12, 0x2C)
+local DARK_RED = lcd.RGB(0x8C, 0x0A, 0x1C)
+local BUTTON = lcd.RGB(0x2E, 0x30, 0x37)
+local WANTED = lcd.RGB(0xFF, 0xD2, 0x1E)
+local CONFIRMED_COLOR = lcd.RGB(0x2E, 0xCC, 0x71)
+
 -- ------------------------------ frames, see vtx_remote.h, ec_remote.h and ec_settings.h
 
 local FRAME_TYPE = 0x7E
@@ -313,8 +323,8 @@ local function makeMainPage()
     end
   end
   local y, row = 200, #BANDS + 1
-  add(mainPage, { x = 30, y = y, w = 82, h = 32, row = row, text = "Type MHz", action = openKeypad })
-  add(mainPage, { x = 117, y = y, w = 53, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
+  add(mainPage, { x = 30, y = y, w = 86, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  add(mainPage, { x = 120, y = y, w = 54, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
   for power = 1, 4 do
     add(mainPage, { x = 178 + (power - 1) * 39, y = y, w = 36, h = 32, row = row, text = "P" .. power,
                     power = power, action = function() change(SET_POWER, nil, power) end })
@@ -410,18 +420,26 @@ local function stateOf(button)
   end
 end
 
+-- A rectangle that leans to the right by "slant" pixels.
+local function drawSlanted(x, y, w, h, slant, color)
+  local left, right, bottom = x + slant, x + w - 1 - slant, y + h - 1
+  lcd.drawFilledTriangle(left, y, left, bottom, x, bottom, color)
+  lcd.drawFilledTriangle(right, y, x + w - 1, y, right, bottom, color)
+  lcd.drawFilledRectangle(left, y, right - left + 1, h, color)
+end
+
 local function drawButton(button, isSelected)
-  local background, foreground = DARKGREY, WHITE
+  local background, foreground = BUTTON, WHITE
   local state = stateOf(button)
   if state == "confirmed" then
-    background = DARKGREEN
+    background, foreground = CONFIRMED_COLOR, BLACK
   elseif state == "wanted" then
-    background, foreground = YELLOW, BLACK
+    background, foreground = WANTED, BLACK
   end
   if isSelected then
-    lcd.drawFilledRectangle(button.x - 3, button.y - 3, button.w + 6, button.h + 6, ORANGE)
+    drawSlanted(button.x - 4, button.y - 3, button.w + 8, button.h + 6, 7, WHITE)
   end
-  lcd.drawFilledRectangle(button.x, button.y, button.w, button.h, background)
+  drawSlanted(button.x, button.y, button.w, button.h, 6, background)
   local size = button.h > 40 and MIDSIZE or 0
   local offset = button.h > 40 and 5 or button.h > 30 and 6 or 4
   lcd.drawText(button.x + math.floor(button.w / 2), button.y + offset, button.text, CENTER + size + foreground)
@@ -477,18 +495,39 @@ local function footer()
   return describeState()
 end
 
+-- The edge of the red side at a height.
+local function edgeAt(y)
+  return 272 - math.floor(y * 100 / 238)
+end
+
+local function drawRedSide(top, bottom, color)
+  local upper, lower = edgeAt(top), edgeAt(bottom)
+  lcd.drawFilledTriangle(upper, top, upper, bottom, lower, bottom, color)
+  lcd.drawFilledRectangle(upper, top, LCD_W - upper, bottom - top + 1, color)
+end
+
+local function drawBackground()
+  lcd.clear(BACKGROUND)
+  local top, bottom = edgeAt(0), edgeAt(237)
+  lcd.drawFilledTriangle(top - 16, 0, top, 0, bottom, 237, STRIPE)
+  lcd.drawFilledTriangle(top - 16, 0, bottom - 16, 237, bottom, 237, STRIPE)
+  drawRedSide(0, 31, DARK_RED)
+  drawRedSide(32, 237, RED)
+  lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
+end
+
 local function draw()
-  lcd.clear(BLACK)
-  lcd.drawFilledRectangle(0, 0, LCD_W, 32, DARKBLUE)
-  lcd.drawText(8, 6, "CTM VTX", WHITE)
+  drawBackground()
+  lcd.drawText(32, 6, "CTM VTX", BOLD + WHITE)
   lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)
   if page == mainPage then
     for row = 1, #BANDS do
-      lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], WHITE)
+      lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], BOLD + WHITE)
     end
   elseif page == ledPage then
     for row = 1, #LED_ROWS do
-      lcd.drawText(10, ledRowY(row) + 6, LED_ROWS[row].name, WHITE)
+      lcd.drawText(10, ledRowY(row) + 6, LED_ROWS[row].name, BOLD + WHITE)
+      drawSlanted(204, ledRowY(row), 72, 32, 6, BACKGROUND)
       lcd.drawText(240, ledRowY(row) + 6, tostring(led[LED_ROWS[row].key]), CENTER + WHITE)
     end
   else
@@ -500,6 +539,7 @@ local function draw()
       drawButton(page[i], i == cursor[page])
     end
   end
+  lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
   lcd.drawText(30, 244, footer(), WHITE)
 end
 
