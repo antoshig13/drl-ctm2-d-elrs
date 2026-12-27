@@ -41,6 +41,9 @@ typedef struct
 /* The inverter between PTC17 and the flight controller. Set to 0 if you bypass it. */
 #define FC_TX_HAS_INVERTER 1
 
+/* Tells that chip to invert. The original firmware holds it high for SBUS. */
+#define PIN_FC_TX_INVERT ((board_pin_t){PORTD, GPIOD, 5})
+
 /*
  * EC on the flight controller board, UART0: PTD7 goes to PB13 of the EC and PTD6 to PB12.
  * The original firmware drives PTB19 high while it transmits. What it does is not known.
@@ -52,9 +55,9 @@ typedef struct
 
 /*
  * Video transmitter on UART2: PTD3 (ball C6) to RB10 of the dsPIC, PTD2 (ball A6) to RB11.
- * PTC2 looks like a second way to switch the VTX off. Where it goes is not known, so this
- * firmware leaves it alone.
+ * PTC2 (ball C2) high switches the VTX off. The original firmware holds it low from its start.
  */
+#define PIN_VTX_OFF ((board_pin_t){PORTC, GPIOC, 2})
 #define PIN_VTX_TX ((board_pin_t){PORTD, GPIOD, 3})
 #define PIN_VTX_RX ((board_pin_t){PORTD, GPIOD, 2})
 #define VTX_UART_FUNCTION PIN_FUNCTION_ALT3

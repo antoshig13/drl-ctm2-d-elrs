@@ -325,6 +325,12 @@ class Mk22:
         if port == 0 and self.radio is not None and (before ^ self.gpio[0]) & (1 << 14):
             self.radio.select(not self.gpio[0] & (1 << 14))
 
+    def driven_level(self, port, pin):
+        """0 or 1, or None while the firmware leaves the pin floating."""
+        is_gpio = self.registers.get(0x40049000 + port * 0x1000 + pin * 4, 0) >> 8 & 7 == 1
+        is_output = self.registers.get(0x400FF014 + port * 0x40, 0) >> pin & 1
+        return self.gpio[port] >> pin & 1 if is_gpio and is_output else None
+
     def is_led_on(self, port, pin):
         return bool(self.gpio[port] >> pin & 1)  # as LEDS_ARE_ACTIVE_LOW = 0 in board_pins.h
 

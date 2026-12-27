@@ -1,10 +1,11 @@
 # VTX control and the EC link
 
-Version 1.1.0 adds two things to the working 1.0.6 receiver: it controls DRL's video transmitter
+Version 1.1 adds two things to the working 1.0.6 receiver: it controls DRL's video transmitter
 (VTX), and it talks to the EC on the flight controller board like the original receiver did. The
 radio settings, binding and SBUS are the same as in 1.0.6.
 
-> ⚠️ **1.1.0 has not run on a real board yet.** It was tested on an emulated receiver chip with a
+> ⚠️ **1.1.1 has not run on a real board yet.** On the first real board, 1.1.0 left the VTX off. 1.1.1 drives the
+> receiver's VTX off pin (PTC2) like the original firmware, which should fix that. It was tested on an emulated receiver chip with a
 > simulated transmitter, VTX and EC. The commands and frames come from reading the original firmware.
 > Do the [bench test](#first-bench-test) before anything else.
 
@@ -15,8 +16,8 @@ Keep the VTX cool, for example with a fan.
 
 1. **With everything unplugged,** check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11. The firmware assumes them, nobody has measured them.
-2. Flash 1.1.0 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
-3. Power up. The green LED has to become steady, and all sticks and the failsafe have to work as before.
+2. Flash 1.1.1 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
+3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and flash 1.0.6 again.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
    It should not say `no answer`.
@@ -85,4 +86,9 @@ Good to know:
   Type `revive` on the EC's USB console, or change `USER_EC_CHANNEL`.
 - The battery voltage from the EC appears on the radio as `RxBt`. `ec` on the receiver's console shows the other values.
 - PTB19 goes high while the receiver sends to the EC, as in the original. What it switches is not known.
-- PTC2 of the receiver looks like a second way to switch the VTX off. Where it goes is not known, so it is left alone.
+- PTC2 of the receiver (ball C2) is held low, because high switches the VTX off. PTD5 (ball A7) is held high, so that
+  the chip in the SBUS line inverts. The original firmware does both.
+- Plug in the battery **before** the USB cable of the EC. The EC checks the battery, the OSD chip and the camera only once,
+  when it starts. On USB power alone it reports `VBAT FAULT`, and can report `OSD COM FAIL` and `CAM NO CON`.
+- If the OSD chip has no power, the EC can also hang while it starts, and then its USB console prints nothing. This was found by
+  running the EC's original firmware on a computer.

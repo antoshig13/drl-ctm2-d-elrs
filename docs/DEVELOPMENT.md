@@ -61,7 +61,8 @@ number in `config/firmware_version.h`, build, and run `python tools/release.py D
 
 | Version | What changed |
 |---|---|
-| 1.1.0 | **Not tested on a real board yet.** Controls the VTX, talks to the EC with DRL's Dan protocol, commands on the debug console. See [VTX_AND_EC.md](VTX_AND_EC.md). Going back to 1.0.6 may need a new binding. |
+| 1.1.1 | **Not tested on a real board yet.** Drives PTC2 and PTD5 like the original firmware. In 1.1.0 they were floating and the VTX stayed off. |
+| 1.1.0 | Not kept as a file, the VTX stays off on the real board. Controls the VTX, talks to the EC with DRL's Dan protocol, commands on the debug console. See [VTX_AND_EC.md](VTX_AND_EC.md). Going back to 1.0.6 may need a new binding. |
 | 1.0.6 | **Baseline, works on the real board.** Corrects the internal clock with the radio's 32 MHz clock at PTA18, connects faster. |
 | 1.0.5 | Starts 2 seconds faster. Holds the link without the crystal at 25 Hz too. The red light no longer blinks. |
 | 1.0.4 | **Earlier baseline, works on the real board.** SBUS to the flight controller instead of CRSF. Diagnostics of the answers to the radio. |

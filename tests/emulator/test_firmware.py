@@ -3,6 +3,7 @@
 
 usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|hybrid|poll|reference|update
 """
+import re
 import struct
 import sys
 import zlib
@@ -84,6 +85,12 @@ class Bench:
 def power_cycle(bench):
     bench.device.reset()
     bench.radio.__init__(bench.radio.is_dio1_connected)
+
+
+def test_drives_the_control_pins(bench):
+    bench.run_us(SECOND // 20)
+    assert bench.device.driven_level(2, 2) == 0, "PTC2 low lets the VTX run"
+    assert bench.device.driven_level(3, 5) == 1, "PTD5 high makes the chip in the SBUS line invert"
 
 
 def test_starts_and_binds(bench):
@@ -213,6 +220,7 @@ class Vtx:
         self.type = b"vTX"
 
     def answer(self):
+        assert self.device.driven_level(2, 2) == 0, "PTC2 has to stay low, or the VTX is off"
         *lines, rest = bytes(self.device.vtx_output).split(b"\r\n")
         self.device.vtx_output[:] = rest
         for line in lines:
@@ -339,7 +347,7 @@ def update_request(payload):
 
 def test_update_over_the_air(bench, ota_image):
     """Sends a changed image, waits for the restart and finds the new version running."""
-    image = ota_image.replace(b"firmware 1.1.0", b"firmware 9.9.9")
+    image = re.sub(rb"firmware \d\.\d\.\d", b"firmware 9.9.9", ota_image)
     assert image != ota_image
     bench.transmitter.telemetry_ratio = 2
     bench.transmitter.channels[4] = 191  # disarmed
@@ -374,6 +382,7 @@ def test_reports_a_missing_radio(firmware):
 
 
 HYBRID_TESTS = (
+    test_drives_the_control_pins,
     test_starts_and_binds,
     test_connects_after_restart,
     test_reports_to_the_ec,
@@ -384,6 +393,7 @@ HYBRID_TESTS = (
 )
 
 FLIGHT_TESTS = (
+    test_drives_the_control_pins,
     test_starts_and_binds,
     test_connects_after_restart,
     test_sbus_reaches_the_flight_controller,
