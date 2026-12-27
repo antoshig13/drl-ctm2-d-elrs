@@ -34,7 +34,7 @@ Keep the VTX cool, for example with a fan.
 
 > [!CAUTION]
 > "Armed" always means channel 5 (AUX1) high. With the arm switch on another channel, this lock does not work in flight.
-> See the [README](../README.md#put-the-arm-switch-on-channel-5-aux1).
+> See the [README](../README.md#first-put-the-arm-switch-on-channel-5-aux1).
 
 A change is only accepted **while disarmed**, and only from 5645 to 5945 MHz. It counts as confirmed when
 the VTX has acknowledged every command, reports a lock, and reports its output switches in the right position.

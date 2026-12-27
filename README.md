@@ -84,9 +84,9 @@ flowchart LR
 
 ## Set up the receiver
 
+### First: put the arm switch on channel 5 (AUX1)
+
 > [!CAUTION]
-> ### Put the arm switch on channel 5 (AUX1)
->
 > **This is the most important setting.** The receiver, the video lock and the drone's EC all read "armed" from channel 5, and from nowhere else: high is armed, low is disarmed.
 >
 > - **Arm switch on another channel:** the drone can fly while the receiver thinks it is disarmed. Then nothing stops you from switching the video off or changing its channel **in flight**, and the EC is told the wrong state.
@@ -185,11 +185,11 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 1. In **Ports**, turn on **Serial RX** for the UART with the SBUS input.
 2. In **Receiver**, choose **Serial (via UART)** (older versions: *Serial-based receiver*) and **SBUS**.
 3. Leave `serialrx_inverted` off.
-4. In **Modes**, set **ARM** to **AUX 1** (channel 5), with the range at the high end. **[This has to be channel 5](#put-the-arm-switch-on-channel-5-aux1).**
+4. In **Modes**, set **ARM** to **AUX 1** (channel 5), with the range at the high end. **[This has to be channel 5](#first-put-the-arm-switch-on-channel-5-aux1).**
 
 ### 7. Test before you fly
 
-- **The arm switch, with the propellers off:** in Betaflight's **Receiver** tab, only AUX 1 moves with it. Then arm the drone and press a channel in the [video script](#set-up-video-control-on-the-radio): it has to say *Refused: disarm first*. If the channel changes instead, the arm switch is not on channel 5.
+- **The arm switch, with the propellers off:** in Betaflight's **Receiver** tab, AUX 1 has to move with it. Then arm the drone and press a channel in the [video script](#set-up-video-control-on-the-radio): it has to say *Refused: disarm first*. If the channel changes instead, the arm switch is not on channel 5.
 - Every stick and switch moves the right channel.
 - Switching the transmitter off triggers the flight controller's failsafe.
 - The green LED stays on during a range test at low power.
@@ -271,8 +271,8 @@ The drone's EC confirms that it took a command. The LEDs themselves never answer
 | *The VTX does not answer* | Check that the LED of the VTX is on |
 | *No answer. Does the receiver have firmware 1.2.0?* | The LED page needs 1.2.0. The rest of the script also works with 1.1.2 |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
-| *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#put-the-arm-switch-on-channel-5-aux1) |
-| Video changes are accepted while armed | **Don't fly.** The arm switch is [not on channel 5](#put-the-arm-switch-on-channel-5-aux1) |
+| *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#first-put-the-arm-switch-on-channel-5-aux1) |
+| Video changes are accepted while armed | **Don't fly.** The arm switch is [not on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) |
 | The EC reports `VBAT FAULT`, `OSD COM FAIL` or `CAM NO CON` | Unplug everything, then plug in the battery **before** the EC's USB cable |
 
 ```
