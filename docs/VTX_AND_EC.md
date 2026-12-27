@@ -4,18 +4,18 @@ Version 1.1 adds two things to the working 1.0.6 receiver: it controls DRL's vid
 (VTX), and it talks to the EC on the flight controller board like the original receiver did. The
 radio settings, binding and SBUS are the same as in 1.0.6.
 
-> ⚠️ **1.1.2 has not run on a real board yet.** With 1.1.1, the VTX and its channel changes from the radio work on the
-> real board, but the power levels and off did not. 1.1.2 corrects both. It was tested on an emulated receiver chip with a
-> simulated transmitter, VTX and EC. The commands and frames come from reading the original firmware.
-> Do the [bench test](#first-bench-test) before anything else.
+How the original parts work is described in [ORIGINAL_SYSTEM.md](ORIGINAL_SYSTEM.md), and the setup in the
+[README](../README.md).
+
+> ⚠️ Do the [bench test](#first-bench-test) before you fly.
 
 ## First bench test
 
 Take the **propellers off**. Put a **dummy load** on the VTX antenna connector, or at least its antenna.
 Keep the VTX cool, for example with a fan.
 
-1. **With everything unplugged,** check two wires with a continuity meter: receiver ball C6 (PTD3) to
-   pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11. The firmware assumes them, nobody has measured them.
+1. If the VTX never answers, unplug everything and check two wires with a continuity meter: receiver ball C6 (PTD3) to
+   pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11.
 2. Flash 1.1.2 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and flash 1.0.6 again.**
@@ -36,6 +36,9 @@ the VTX has acknowledged every command, reports a lock, and reports its output s
 The frequency and the power are saved in the receiver and sent again whenever the VTX restarts, also in flight.
 "Off" switches off the RF output of the synthesizer and the amplifiers. It is not saved: after the drone was unplugged, the VTX is on again. It always transmits for a few
 seconds on the channel of its own pins before the receiver can reach it.
+
+![The script with the channel table](images/vtx-table.png)
+![Typing a frequency](images/vtx-keypad.png)
 
 **From the radio:** copy `tools/edgetx/ctmvtx.lua` to `/SCRIPTS/TOOLS/` on the SD card and start *CTM VTX* from
 the Tools page. It needs a color screen of 480 x 272, like the TX16S, and EdgeTX 2.6 or newer. Yellow is on

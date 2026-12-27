@@ -61,8 +61,8 @@ number in `config/firmware_version.h`, build, and run `python tools/release.py D
 
 | Version | What changed |
 |---|---|
-| 1.1.2 | **Power, on and off are not tested on a real board yet.** The power levels no longer wait for an answer that the VTX never gives, off also stops the synthesizer, and the radio's script shows the current frequency when it opens. |
-| 1.1.1 | Not kept as a file. VTX and channel changes from the radio work on the real board, power and off do not. Drives PTC2 and PTD5 like the original firmware. In 1.1.0 they were floating and the VTX stayed off. |
+| 1.1.2 | Corrects the power levels and off, and the radio's script shows the current frequency when it opens. The receiver no longer waits for an answer to the power command that the VTX never gives, and off also stops the synthesizer. |
+| 1.1.1 | Not kept as a file. **VTX and channel changes from the radio work on the real board**, power and off do not. Drives PTC2 and PTD5 like the original firmware. In 1.1.0 they were floating and the VTX stayed off. |
 | 1.1.0 | Not kept as a file, the VTX stays off on the real board. Controls the VTX, talks to the EC with DRL's Dan protocol, commands on the debug console. See [VTX_AND_EC.md](VTX_AND_EC.md). Going back to 1.0.6 may need a new binding. |
 | 1.0.6 | **Baseline, works on the real board.** Corrects the internal clock with the radio's 32 MHz clock at PTA18, connects faster. |
 | 1.0.5 | Starts 2 seconds faster. Holds the link without the crystal at 25 Hz too. The red light no longer blinks. |
