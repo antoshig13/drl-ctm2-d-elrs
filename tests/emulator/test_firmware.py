@@ -3,11 +3,15 @@
 
 usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|hybrid|poll|reference|update
 """
+import pathlib
 import re
 import struct
 import sys
 import zlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from dan_frames import dan_frame, split_dan_frames
 from mk22_emulator import Mk22
 from sx1262_model import Sx1262
 from transmitter import RATE_50HZ, RATE_100HZ, Transmitter
@@ -139,43 +143,6 @@ def test_sbus_reaches_the_flight_controller(bench):
         assert abs(expected - received) <= 13
 
 
-def dan_crc(data):
-    crc = 0
-    for byte in data:
-        top = crc & 0xFF00
-        for _ in range(8):
-            top = (top << 1 ^ 0x1021 if top & 0x8000 else top << 1) & 0xFFFF
-        crc = ((crc << 8 | byte) & 0xFFFF) ^ top
-    return crc
-
-
-def dan_frame(opcode, destination, source, payload):
-    content = struct.pack("<HBBB", len(payload), opcode, destination, source) + bytes(payload)
-    content += struct.pack("<H", dan_crc(content))
-    return b"\xba" + b"".join(b"\xda" + bytes([b]) if b in (0xBA, 0xDA) else bytes([b]) for b in content)
-
-
-def split_dan_frames(stream):
-    """Opcode, destination, source and payload of every frame. Nothing else may be in between."""
-    frames, content, is_escaped = [], None, False
-    for byte in stream:
-        if byte == 0xBA and not is_escaped:
-            assert content is None, "a frame ended early"
-            content = bytearray()
-            continue
-        assert content is not None, "bytes between frames"
-        if byte == 0xDA and not is_escaped:
-            is_escaped = True
-            continue
-        is_escaped = False
-        content.append(byte)
-        if len(content) >= 7 and len(content) == 7 + (content[0] | content[1] << 8):
-            assert dan_crc(content[:-2]) == struct.unpack("<H", content[-2:])[0]
-            frames.append((content[2], content[3], content[4], bytes(content[5:-2])))
-            content = None
-    return frames
-
-
 def test_reports_to_the_ec(bench):
     register = bench.device.registers
     divider = (register[0x4006A000] & 0x1F) << 8 | register[0x4006A001]
@@ -209,6 +176,57 @@ def test_battery_voltage_of_the_ec_reaches_the_radio(bench):
         bench.run_us(60_000)
     battery = crsf_frame(TYPE_BATTERY, [0, 168, 0, 0, 0, 0, 0, 0])
     assert any(message.startswith(battery) for message in bench.transmitter.messages)
+
+
+class EcConsole:
+    """The EC takes lines for its console and acknowledges them, but does not say what came out of them."""
+
+    LINE, ACKNOWLEDGE = 0xCE, 0x01
+
+    def __init__(self, device):
+        self.device = device
+        self.lines = []
+        self.answered_count = len(split_dan_frames(device.ec_output))
+
+    def answer(self):
+        frames = split_dan_frames(self.device.ec_output)
+        for opcode, _, source, payload in frames[self.answered_count :]:
+            if opcode == self.LINE:
+                self.lines.append(payload[2:-1].decode())
+                self.device.fc_input += dan_frame(self.ACKNOWLEDGE, source, 0x40, [0, source, opcode])
+        self.answered_count = len(frames)
+
+
+def test_leds_and_pilot_mode(bench):
+    def run_until(condition):
+        for _ in range(500):
+            bench.run_us(SECOND // 50)
+            ec.answer()
+            if condition():
+                return
+        raise AssertionError(f"{bench.console()} {ec.lines}")
+
+    ec = EcConsole(bench.device)
+    for command, line in ((b"led next\r", "led advance"), (b"led color 3\r", "led color 3"),
+                          (b"led brightness 50\r", "led brightness 50"),
+                          (b"led pattern 3 2 50 30\r", "led parameters 3 2 50 30"),
+                          (b"pilot on\r", "set pilot_mode 1"), (b"pilot off\r", "set pilot_mode 0")):
+        bench.device.console.clear()
+        bench.device.console_input += command
+        run_until(lambda: "ec: the EC took it" in bench.console())
+        assert ec.lines == [line]
+        ec.lines.clear()
+    for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
+                            (b"led pattern 1 2 3 0\r", "out of range")):
+        bench.device.console.clear()
+        bench.device.console_input += command
+        run_until(lambda: answer in bench.console())
+
+    bench.transmitter.messages.clear()
+    bench.transmitter.send(update_request(struct.pack("<BBB4B", 0x12, 7, 2, 5, 0, 0, 0)))
+    result = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x91, 7, 0])
+    run_until(lambda: any(message.startswith(result) for message in bench.transmitter.messages))
+    assert ec.lines == ["led color 5"]
 
 
 class Vtx:
@@ -395,6 +413,7 @@ HYBRID_TESTS = (
     test_connects_after_restart,
     test_reports_to_the_ec,
     test_battery_voltage_of_the_ec_reaches_the_radio,
+    test_leds_and_pilot_mode,
     test_vtx_control,
     test_vtx_setup_survives_a_restart,
     test_lost_link_while_armed,

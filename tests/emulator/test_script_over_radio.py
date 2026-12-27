@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from test_firmware import SECOND, Bench, Vtx, run, test_connects_after_restart, test_starts_and_binds
+from test_firmware import SECOND, Bench, EcConsole, Vtx, run, test_connects_after_restart, test_starts_and_binds
 from test_vtx_script import TRANSMITTER_STATUS_REQUEST, Radio, is_done, transmitter_status
 
 STANDARD_TELEMETRY_RATIO = 32  # "Std" at 100 Hz
@@ -27,6 +27,7 @@ class Link:
     def __init__(self, bench):
         self.bench = bench
         self.vtx = Vtx(bench.device)
+        self.ec = EcConsole(bench.device)
         self.started_us = bench.device.now_us
         self.elrs = bench.transmitter.elrs
         self.elrs.transmitter_uplink_sender.restype = ctypes.c_void_p
@@ -67,6 +68,7 @@ class Link:
     def run_ms(self, duration_ms):
         self.bench.run_us(duration_ms * 1000)
         self.vtx.answer()
+        self.ec.answer()
         self._follow_connection()
         for message in self.bench.transmitter.messages:
             self.elrs.transmitter_from_air(message)
@@ -101,6 +103,22 @@ def test_script_controls_the_vtx(bench):
     assert radio.wait(20, lambda: radio.headline() == "F4  5800 MHz  P1  ON"), radio.headline()
 
 
+def test_script_reaches_the_ec(bench):
+    link = Link(bench)
+    radio = Radio(link)
+    radio.wait(10)
+    radio.tap("LEDs")
+    for button, line in (("Next color", "led advance"), ("Pilot ON", "set pilot_mode 1"),
+                         ("Pilot OFF", "set pilot_mode 0")):
+        started_ms = link.now_ms
+        radio.tap(button)
+        assert radio.wait(30, is_done(radio)), radio.message()
+        assert link.ec.lines == [line], link.ec.lines
+        print(f"   {line} after {(link.now_ms - started_ms) / 1000:.1f} s")
+        link.ec.lines.clear()
+        radio.wait(6)
+
+
 def test_script_without_telemetry(bench):
     """The sticks still work when the transmitter hears nothing, and the script has to say what is wrong."""
     bench.transmitter._collect_telemetry = lambda: None
@@ -117,7 +135,7 @@ def main():
     with open(sys.argv[1], "rb") as file:
         bench = Bench(file.read(), sys.argv[2])
     run(bench, test_starts_and_binds, test_connects_after_restart, test_script_controls_the_vtx,
-        test_script_without_telemetry)
+        test_script_reaches_the_ec, test_script_without_telemetry)
 
 
 if __name__ == "__main__":

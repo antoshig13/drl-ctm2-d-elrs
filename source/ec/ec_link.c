@@ -14,6 +14,7 @@
 #define REPORT_MIN_PERIOD_MS 20U
 
 #define HEARD_TIMEOUT_MS 3000U
+#define CONSOLE_TIMEOUT_MS 500U
 
 #define ADDRESS_GROUP_MASK 0xF0U
 #define ADDRESS_RECEIVER 0x10U
@@ -27,6 +28,7 @@ enum
     OPCODE_PING = 0xC4,
     OPCODE_PING_ANSWER = 0xC5,
     OPCODE_STATUS_REQUEST = 0xC6,
+    OPCODE_CONSOLE_LINE = 0xCE,
     OPCODE_EC_KILLED_ITSELF = 0xE0,
 };
 
@@ -41,7 +43,11 @@ enum
 };
 
 #define STATUS_LENGTH 5U
+#define MAX_PING_LENGTH 5U
 #define TELEMETRY_LENGTH 21U
+#define ACKNOWLEDGE_LENGTH 3U
+#define CONSOLE_HEADER_LENGTH 2U
+#define MAX_SENT_LENGTH (CONSOLE_HEADER_LENGTH + EC_CONSOLE_LINE_CAPACITY)
 #define ACKNOWLEDGE_OK 0U
 #define RSSI_WITHOUT_LINK_DBM (-128)
 
@@ -59,13 +65,16 @@ typedef struct
     bool has_telemetry;
     ec_telemetry_t telemetry;
     bool has_kill_notice;
+    ec_delivery_t console_delivery;
+    uint32_t console_sent_ms;
 } ec_link_t;
 
 static ec_link_t link;
 
+/* At most MAX_SENT_LENGTH bytes. */
 static void send(uint8_t opcode, uint8_t destination, const uint8_t *payload, uint16_t length)
 {
-    uint8_t encoded[DAN_ENCODED_SIZE(STATUS_LENGTH)];
+    uint8_t encoded[DAN_ENCODED_SIZE(MAX_SENT_LENGTH)];
     const dan_frame_t frame = {
         .opcode = opcode,
         .destination = destination,
@@ -74,10 +83,7 @@ static void send(uint8_t opcode, uint8_t destination, const uint8_t *payload, ui
         .payload = payload,
     };
 
-    if (length <= STATUS_LENGTH)
-    {
-        (void)uart_port_write(UART_PORT_0, encoded, dan_encode(&frame, encoded));
-    }
+    (void)uart_port_write(UART_PORT_0, encoded, dan_encode(&frame, encoded));
 }
 
 /* --------------------------------------------------------- receiver status */
@@ -152,10 +158,22 @@ static void acknowledge(const dan_frame_t *frame)
     send(OPCODE_ACKNOWLEDGE, frame->source, payload, sizeof(payload));
 }
 
+static void handle_acknowledge(const dan_frame_t *frame)
+{
+    if (link.console_delivery == EC_DELIVERY_WAITING && frame->length == ACKNOWLEDGE_LENGTH &&
+        frame->payload[0] == ACKNOWLEDGE_OK && frame->payload[2] == OPCODE_CONSOLE_LINE)
+    {
+        link.console_delivery = EC_DELIVERY_TAKEN;
+    }
+}
+
 static void handle_frame(const dan_frame_t *frame)
 {
     switch (frame->opcode)
     {
+    case OPCODE_ACKNOWLEDGE:
+        handle_acknowledge(frame);
+        break;
     case OPCODE_EC_TELEMETRY:
         if (frame->length == TELEMETRY_LENGTH)
         {
@@ -164,7 +182,10 @@ static void handle_frame(const dan_frame_t *frame)
         }
         break;
     case OPCODE_PING:
-        send(OPCODE_PING_ANSWER, frame->source, frame->payload, frame->length);
+        if (frame->length <= MAX_PING_LENGTH)
+        {
+            send(OPCODE_PING_ANSWER, frame->source, frame->payload, frame->length);
+        }
         break;
     case OPCODE_STATUS_REQUEST:
         link.is_report_due = true;
@@ -194,6 +215,14 @@ static void receive(uint32_t now_ms)
     }
 }
 
+static void give_up_waiting(uint32_t now_ms)
+{
+    if (link.console_delivery == EC_DELIVERY_WAITING && now_ms - link.console_sent_ms >= CONSOLE_TIMEOUT_MS)
+    {
+        link.console_delivery = EC_DELIVERY_NO_ANSWER;
+    }
+}
+
 /* -------------------------------------------------------- public functions */
 
 void ec_link_open(uint8_t channel, uint32_t now_ms)
@@ -209,6 +238,10 @@ void ec_link_open(uint8_t channel, uint32_t now_ms)
 void ec_link_close(void)
 {
     link.is_open = false;
+    if (link.console_delivery == EC_DELIVERY_WAITING)
+    {
+        link.console_delivery = EC_DELIVERY_NO_ANSWER;
+    }
 }
 
 void ec_link_poll(const ec_link_input_t *input, uint32_t now_ms)
@@ -216,6 +249,7 @@ void ec_link_poll(const ec_link_input_t *input, uint32_t now_ms)
     if (link.is_open)
     {
         receive(now_ms);
+        give_up_waiting(now_ms);
         report_status(input, now_ms);
     }
 }
@@ -245,4 +279,25 @@ bool ec_link_take_kill_notice(void)
 
     link.has_kill_notice = false;
     return has_notice;
+}
+
+bool ec_link_send_console_line(const char *line, uint32_t now_ms)
+{
+    const size_t length = strlen(line) + 1U;
+    uint8_t payload[MAX_SENT_LENGTH] = {0, (uint8_t)length};
+
+    if (!link.is_open || link.console_delivery == EC_DELIVERY_WAITING || length > EC_CONSOLE_LINE_CAPACITY)
+    {
+        return false;
+    }
+    memcpy(&payload[CONSOLE_HEADER_LENGTH], line, length);
+    send(OPCODE_CONSOLE_LINE, ADDRESS_EC | link.channel_index, payload, (uint16_t)(CONSOLE_HEADER_LENGTH + length));
+    link.console_delivery = EC_DELIVERY_WAITING;
+    link.console_sent_ms = now_ms;
+    return true;
+}
+
+ec_delivery_t ec_link_console_delivery(void)
+{
+    return link.console_delivery;
 }

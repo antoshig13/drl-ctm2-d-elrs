@@ -4,6 +4,8 @@
 #include "check.h"
 #include "ec/dan_frame.h"
 #include "ec/ec_link.h"
+#include "ec/ec_remote.h"
+#include "ec/ec_settings.h"
 #include "fakes/fake_uart_port.h"
 
 static const ec_link_input_t DISCONNECTED = {.is_connected = false};
@@ -237,6 +239,166 @@ static void test_answers_the_ec(void)
     CHECK(!take_frame());
 }
 
+/* ---------------------------------------------------- LEDs and pilot mode */
+
+static uint8_t last_reply[CRSF_MAX_FRAME_SIZE];
+static int reply_count;
+
+static void on_reply(const uint8_t *reply)
+{
+    CHECK(crsf_frame_is_valid(reply, CRSF_MAX_FRAME_SIZE));
+    memcpy(last_reply, reply, crsf_frame_size(reply));
+    reply_count++;
+}
+
+static void acknowledge_line(void)
+{
+    send_from_ec(0x01, 0x10, (const uint8_t[]){0, 0x10, 0xCE}, 3);
+}
+
+/* The next line that the receiver sent to the EC's console, past its reports. */
+static bool took_line(const char *expected)
+{
+    while (take_frame())
+    {
+        if (frame.opcode == 0xCE)
+        {
+            CHECK_EQUAL(0x40, frame.destination);
+            CHECK_EQUAL(0, frame.payload[0]);
+            CHECK_EQUAL(strlen(expected) + 1U, frame.payload[1]);
+            CHECK_EQUAL(frame.length, frame.payload[1] + 2U);
+            CHECK(strcmp((const char *)&frame.payload[2], expected) == 0);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_console_lines(void)
+{
+    static const struct
+    {
+        ec_setting_t setting;
+        uint8_t values[EC_SETTING_MAX_VALUES];
+        const char *line;
+    } CASES[] = {
+        {EC_SETTING_NEXT_COLOR, {0}, "led advance"},
+        {EC_SETTING_COLOR, {0}, "led color 0"},
+        {EC_SETTING_COLOR, {3}, "led color 3"},
+        {EC_SETTING_BRIGHTNESS, {50}, "led brightness 50"},
+        {EC_SETTING_PATTERN, {255, 255, 255, 255}, "led parameters 255 255 255 255"},
+        {EC_SETTING_PILOT_MODE, {1}, "set pilot_mode 1"},
+        {EC_SETTING_PILOT_MODE, {0}, "set pilot_mode 0"},
+    };
+
+    open();
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++)
+    {
+        CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(CASES[i].setting, CASES[i].values, false, now_ms));
+        CHECK(took_line(CASES[i].line));
+        CHECK(ec_settings_is_busy());
+        CHECK_EQUAL(EC_RESULT_BUSY, ec_settings_request(CASES[i].setting, CASES[i].values, false, now_ms));
+        acknowledge_line();
+        run_ms(&DISARMED, 1);
+        CHECK(!ec_settings_is_busy());
+        CHECK_EQUAL(EC_RESULT_OK, ec_settings_result());
+    }
+}
+
+/* The frame that the original EC code was given on a computer. */
+static void test_line_as_the_ec_takes_it(void)
+{
+    static const uint8_t EXPECTED[] = {0xBA, 0x0E, 0x00, 0xCE, 0x40, 0x10, 0x00, 0x0C, 0x6C, 0x65, 0x64,
+                                       0x20, 0x63, 0x6F, 0x6C, 0x6F, 0x72, 0x20, 0x33, 0x00, 0x36, 0x5E};
+    uint8_t sent[64];
+
+    open();
+    CHECK(ec_link_send_console_line("led color 3", now_ms));
+    CHECK_EQUAL(sizeof(EXPECTED), fake_uart_take_sent(UART_PORT_0, sent, sizeof(sent)));
+    CHECK(memcmp(EXPECTED, sent, sizeof(EXPECTED)) == 0);
+}
+
+static void test_refused_settings(void)
+{
+    const uint8_t values[EC_SETTING_MAX_VALUES] = {2, 0, 0, 0};
+
+    open();
+    CHECK_EQUAL(EC_RESULT_ARMED, ec_settings_request(EC_SETTING_COLOR, values, true, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_PILOT_MODE, values, false, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_PATTERN, values, false, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request((ec_setting_t)0, values, false, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request((ec_setting_t)6, values, false, now_ms));
+    CHECK(!ec_link_send_console_line("a line that is longer than the EC link accepts", now_ms));
+    CHECK(!took_line(""));
+
+    CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_COLOR, values, false, now_ms));
+    send_from_ec(0x01, 0x10, (const uint8_t[]){0, 0x10, 0x21}, 3); /* for something else */
+    send_from_ec(0x01, 0x10, (const uint8_t[]){5, 0x10, 0xCE}, 3); /* refused */
+    run_ms(&DISARMED, 499);
+    CHECK(ec_settings_is_busy());
+    run_ms(&DISARMED, 1);
+    CHECK_EQUAL(EC_RESULT_NO_ANSWER, ec_settings_result());
+
+    CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_COLOR, values, false, now_ms));
+    ec_link_close();
+    CHECK_EQUAL(EC_RESULT_NO_ANSWER, ec_settings_result());
+    CHECK_EQUAL(EC_RESULT_NO_ANSWER, ec_settings_request(EC_SETTING_COLOR, values, false, now_ms));
+}
+
+static bool request_from_script(uint8_t number, uint8_t setting, uint8_t value, bool is_armed)
+{
+    const uint8_t payload[] = {0x12, number, setting, value, 0, 0, 0};
+    uint8_t request[CRSF_MAX_FRAME_SIZE];
+
+    crsf_frame_build_extended(request, CRSF_TYPE_PRIVATE, CRSF_ADDRESS_RECEIVER, CRSF_ADDRESS_LUA_SCRIPT, payload,
+                              sizeof(payload));
+    return ec_remote_handle(request, is_armed, now_ms, on_reply);
+}
+
+static bool took_reply(uint8_t number, uint8_t result)
+{
+    const bool is_right = reply_count == 1 && last_reply[3] == CRSF_ADDRESS_LUA_SCRIPT && last_reply[5] == 0x91 &&
+                          last_reply[6] == number && last_reply[7] == result;
+
+    reply_count = 0;
+    return is_right;
+}
+
+static void test_requests_from_the_script(void)
+{
+    open();
+    ec_remote_init();
+    reply_count = 0;
+
+    CHECK(request_from_script(1, EC_SETTING_NEXT_COLOR, 0, false));
+    CHECK(took_line("led advance"));
+    CHECK(request_from_script(1, EC_SETTING_NEXT_COLOR, 0, false)); /* repeated by the radio */
+    ec_remote_poll(on_reply);
+    CHECK_EQUAL(0, reply_count);
+    acknowledge_line();
+    run_ms(&DISARMED, 1);
+    ec_remote_poll(on_reply);
+    CHECK(took_reply(1, EC_RESULT_OK));
+    CHECK(request_from_script(1, EC_SETTING_NEXT_COLOR, 0, false)); /* the answer got lost */
+    CHECK(took_reply(1, EC_RESULT_OK));
+    CHECK(!took_line("led advance"));
+
+    CHECK(request_from_script(2, EC_SETTING_NEXT_COLOR, 0, false)); /* the button again */
+    CHECK(took_line("led advance"));
+    run_ms(&DISARMED, 500);
+    ec_remote_poll(on_reply);
+    CHECK(took_reply(2, EC_RESULT_NO_ANSWER));
+
+    CHECK(request_from_script(3, EC_SETTING_PILOT_MODE, 1, true));
+    CHECK(took_reply(3, EC_RESULT_ARMED));
+    CHECK(!took_line(""));
+
+    uint8_t other[CRSF_MAX_FRAME_SIZE];
+    crsf_frame_build_extended(other, CRSF_TYPE_PRIVATE, CRSF_ADDRESS_RECEIVER, CRSF_ADDRESS_LUA_SCRIPT,
+                              (const uint8_t[]){0x10}, 1);
+    CHECK(!ec_remote_handle(other, false, now_ms, on_reply));
+}
+
 int main(void)
 {
     srand(1);
@@ -246,5 +408,9 @@ int main(void)
     RUN(test_reports);
     RUN(test_reports_of_a_lost_link);
     RUN(test_answers_the_ec);
+    RUN(test_console_lines);
+    RUN(test_line_as_the_ec_takes_it);
+    RUN(test_refused_settings);
+    RUN(test_requests_from_the_script);
     return 0;
 }

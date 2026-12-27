@@ -13,6 +13,7 @@ import sys
 
 import lupa
 
+from dan_frames import dan_frame, split_dan_frames
 from test_uploaders import BIT32, TOOLS, usb_update
 
 # In EdgeTX 2.6.0 for the TX16S. The numbers do not matter, only that they are different.
@@ -38,6 +39,11 @@ class Setup(ctypes.Structure):
     _fields_ = [("frequency_mhz", ctypes.c_uint16), ("power_level", ctypes.c_uint8), ("is_on", ctypes.c_bool)]
 
 
+class EcLinkInput(ctypes.Structure):
+    _fields_ = [("is_connected", ctypes.c_bool), ("is_armed", ctypes.c_bool), ("quality_percent", ctypes.c_uint8),
+                ("rssi_dbm", ctypes.c_int8)]
+
+
 TRANSMITTER_STATUS_REQUEST = bytes([0x2D, 0xEE, 0xEF, 0, 0])
 
 
@@ -51,15 +57,20 @@ class Receiver:
     """The receiver's VTX code with a VTX, behind a link like ELRS at 100 Hz with the ratio 1:32."""
 
     REQUEST_MS, ANSWER_MS = 150, 1600
+    EC_CONSOLE_LINE, ACKNOWLEDGE = 0xCE, 0x01
 
     def __init__(self, library_path, loss_percent=0):
         self.code = ctypes.CDLL(library_path)
+        self.code.vtx_remote_handle.restype = ctypes.c_bool
+        self.code.fake_uart_take_sent.restype = ctypes.c_size_t
         self.vtx = FakeVtx.in_dll(self.code, "fake_vtx")
         self.loss_percent = loss_percent
         self.is_armed = False
         self.is_linked = True
         self.is_transmitter_there = True
         self.is_crossfire = True
+        self.has_ec = True
+        self.ec_lines = []  # what the EC's console got
         self.now_ms = 0
         self.requests = collections.deque()  # (time of arrival, frame)
         self.answers = collections.deque()
@@ -67,6 +78,8 @@ class Receiver:
         self.code.fake_uart_reset()
         self.code.fake_vtx_power_on()
         self.code.vtx_remote_init()
+        self.code.ec_remote_init()
+        self.code.ec_link_open(1, 0)
         self.code.vtx_control_init(ctypes.byref(Setup(0, 0, True)), 0)
 
     def _is_lost(self):
@@ -93,12 +106,26 @@ class Receiver:
             return self.answers.popleft()[1]
         return None
 
+    def _run_ec(self):
+        self.code.ec_link_poll(ctypes.byref(EcLinkInput(True, self.is_armed, 100, -70)), self.now_ms)
+        self.code.ec_remote_poll(self._reply)
+        sent = ctypes.create_string_buffer(256)
+        size = self.code.fake_uart_take_sent(0, sent, ctypes.c_size_t(len(sent)))
+        for opcode, *_, payload in split_dan_frames(sent.raw[:size]) if self.has_ec else ():
+            if opcode == self.EC_CONSOLE_LINE:
+                self.ec_lines.append(payload[2:-1].decode())
+                answer = dan_frame(self.ACKNOWLEDGE, 0x10, 0x40, [0, 0x10, opcode])
+                self.code.fake_uart_receive(0, answer, ctypes.c_size_t(len(answer)))
+
     def run_ms(self, duration_ms):
         for _ in range(duration_ms):
             self.now_ms += 1
             if self.requests and self.requests[0][0] <= self.now_ms:
                 frame = self.requests.popleft()[1]
-                self.code.vtx_remote_handle(frame + bytes(64 - len(frame)), self.is_armed, self._reply)
+                frame += bytes(64 - len(frame))
+                if not self.code.vtx_remote_handle(frame, self.is_armed, self._reply):
+                    self.code.ec_remote_handle(frame, self.is_armed, self.now_ms, self._reply)
+            self._run_ec()
             self.code.vtx_control_poll(self.is_armed, self.now_ms)
             self.code.vtx_remote_poll(self.is_armed, self._reply)
             self.code.fake_vtx_run(self.now_ms)
@@ -174,8 +201,8 @@ class Radio:
         index = next(i for i, item in enumerate(self.drawn) if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
         return self.drawn[index - 1][5]
 
-    def tap(self, text):
-        x, y = next(item[1:3] for item in self.drawn if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
+    def tap(self, text, index=0):
+        x, y = [item[1:3] for item in self.drawn if item[0] == "text" and item[3] == text and item[4] >> 24 & 1][index]
         self.event("EVT_TOUCH_TAP", (x, y + 5))
         self.event()
 
@@ -310,6 +337,81 @@ def test_page_buttons(library):
     assert radio.selected() == "Type MHz"
 
 
+def test_led_page(library):
+    radio = Radio(Receiver(library))
+    receiver = radio.receiver
+    radio.wait(6)
+    radio.tap("LEDs")
+    assert radio.headline() == "LEDs and pilot mode"
+
+    color, brightness, pattern, speed = range(4)  # the rows
+    radio.tap("-", color)  # not below 0
+    for _ in range(3):
+        radio.tap("+", color)
+    assert "3" in radio.texts()
+    radio.tap("+", brightness)
+    for row, line in ((color, "led color 3"), (brightness, "led brightness 60"), (pattern, "led parameters 3 0 60 30")):
+        radio.tap("Set", row)
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert receiver.ec_lines.pop() == line and not receiver.ec_lines
+        radio.wait(6)
+    radio.tap("+", pattern)
+    for _ in range(10):
+        radio.tap("-", speed)
+    radio.tap("Set", speed)
+    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 3 1 60 5", "never 0 frames"
+    radio.wait(6)
+
+    for _ in range(2):  # the same button twice is not a repeated request
+        radio.choose("Next color")
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert receiver.ec_lines.pop() == "led advance" and not receiver.ec_lines
+        radio.wait(6)
+
+    for button, line in (("Pilot ON", "set pilot_mode 1"), ("Pilot OFF", "set pilot_mode 0")):
+        radio.tap(button)
+        assert radio.color_of(button) == COLORS["YELLOW"]
+        assert radio.wait(20, is_done(radio)) and "restarts" in radio.message(), radio.message()
+        assert receiver.ec_lines.pop() == line and radio.color_of(button) == COLORS["DARKGREEN"]
+        radio.wait(6)
+    assert radio.color_of("Pilot ON") != COLORS["DARKGREEN"]
+    assert receiver.vtx.tune_count == 0 and radio.event("EVT_VIRTUAL_EXIT") == 0
+    assert radio.headline() == "E3  5665 MHz  ON", "back at the VTX"
+
+
+def test_led_page_when_it_does_not_work(library):
+    receiver = Receiver(library)
+    radio = Radio(receiver)
+    radio.wait(6)
+    radio.tap("LEDs")
+    receiver.is_armed = True
+    radio.tap("Pilot ON")
+    assert radio.wait(20, lambda: "disarm" in radio.message()) and not receiver.ec_lines
+    receiver.is_armed = False
+    radio.wait(15)
+
+    receiver.has_ec = False
+    radio.tap("Pilot ON")
+    assert radio.wait(20, lambda: "EC does not answer" in radio.message()), radio.message()
+    assert radio.color_of("Pilot ON") == COLORS["DARKGREY"]
+    receiver.has_ec = True
+    radio.wait(6)
+
+    receiver.code.ec_remote_handle = lambda *_: False  # firmware 1.1.2
+    radio.tap("Next color")
+    assert radio.wait(35, lambda: "1.2.0" in radio.message()), radio.message()
+
+
+def test_led_steps_are_not_repeated(library):
+    for _ in range(10):
+        radio = Radio(Receiver(library, 30))
+        radio.wait(15)
+        radio.tap("LEDs")
+        radio.tap("Next color")
+        is_confirmed = radio.wait(45, is_done(radio))
+        assert len(radio.receiver.ec_lines) == 1 if is_confirmed else len(radio.receiver.ec_lines) <= 1
+
+
 def test_bad_link(library):
     for loss in (20, 40):
         good = 0
@@ -394,13 +496,22 @@ def save_pictures(library, folder):
     for key in "576":
         radio.tap(key)
     radio.save_picture(folder / "vtx-keypad.png")
+    radio.event("EVT_VIRTUAL_EXIT")
+    radio.tap("LEDs")
+    for _ in range(3):
+        radio.tap("+")
+    radio.tap("Pilot ON")
+    radio.wait(20, is_done(radio))
+    radio.tap("Set")
+    radio.wait(20, is_done(radio))
+    radio.save_picture(folder / "led-page.png")
 
 
 def main():
     random.seed(1)
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
-                 test_bad_link, test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
+                 test_led_page, test_led_page_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link, test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:

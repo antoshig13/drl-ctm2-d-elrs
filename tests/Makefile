@@ -56,11 +56,12 @@ $(BUILD)/test_storage: test_storage.c fakes/fake_flash.c $(wildcard $(ROOT)/sour
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ $(LIBS)
 
+CRSF_FRAME_SOURCES := $(ROOT)/source/crsf/crsf_frame.c $(ROOT)/source/elrs/crc.c
 EC_SOURCES  := $(wildcard $(ROOT)/source/ec/*.c)
-VTX_SOURCES := $(wildcard $(ROOT)/source/vtx/*.c) $(ROOT)/source/crsf/crsf_frame.c $(ROOT)/source/elrs/crc.c
+VTX_SOURCES := $(wildcard $(ROOT)/source/vtx/*.c) $(CRSF_FRAME_SOURCES)
 VTX_FAKES   := fakes/fake_uart_port.c fakes/fake_vtx.c
 
-$(BUILD)/test_ec: test_ec.c fakes/fake_uart_port.c $(EC_SOURCES)
+$(BUILD)/test_ec: test_ec.c fakes/fake_uart_port.c $(EC_SOURCES) $(CRSF_FRAME_SOURCES)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ $(LIBS)
 
@@ -113,7 +114,7 @@ uploaders: $(BUILD)/libfirmware_update.so
 .PHONY: uploaders
 
 # The VTX script of the radio against the VTX code: needs `pip install lupa`.
-$(BUILD)/libvtx.so: $(VTX_FAKES) $(VTX_SOURCES)
+$(BUILD)/libvtx.so: $(VTX_FAKES) $(VTX_SOURCES) $(EC_SOURCES)
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -O1 -Wall -Wextra -I$(ROOT) -I$(ROOT)/source -I. -shared -fPIC $^ -o $@
 

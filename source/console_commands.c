@@ -5,22 +5,24 @@
 #include "config/user_config.h"
 #include "drivers/console.h"
 #include "ec/ec_link.h"
+#include "ec/ec_settings.h"
 #include "vtx/vtx_channels.h"
 #include "vtx/vtx_control.h"
 
 #define LINE_CAPACITY 32U
-#define MAX_WORDS 3U
+#define MAX_WORDS 6U
 
 static struct
 {
     char line[LINE_CAPACITY];
     uint8_t length;
     bool was_vtx_busy;
+    bool was_ec_busy;
 } input;
 
 /* ----------------------------------------------------------------- answers */
 
-static const char *result_text(vtx_result_t result)
+static const char *vtx_result_text(vtx_result_t result)
 {
     switch (result)
     {
@@ -38,6 +40,23 @@ static const char *result_text(vtx_result_t result)
         return "choose a frequency first";
     default:
         return "the VTX accepted it but did not confirm it";
+    }
+}
+
+static const char *ec_result_text(ec_result_t result)
+{
+    switch (result)
+    {
+    case EC_RESULT_OK:
+        return "the EC took it";
+    case EC_RESULT_ARMED:
+        return "refused, disarm first";
+    case EC_RESULT_OUT_OF_RANGE:
+        return "refused, out of range";
+    case EC_RESULT_BUSY:
+        return "still working on the last one";
+    default:
+        return "the EC does not answer";
     }
 }
 
@@ -125,6 +144,11 @@ static void print_help(void)
                   "vtx 5800         choose a frequency in MHz\r\n"
                   "vtx power 3      1 is the lowest\r\n"
                   "vtx on, vtx off\r\n"
+                  "led next         next color\r\n"
+                  "led color 3\r\n"
+                  "led brightness 50\r\n"
+                  "led pattern 3 2 50 30    color, pattern, brightness, frames per second\r\n"
+                  "pilot on, pilot off      restarts the EC\r\n"
                   "ec               values from the EC\r\n");
 }
 
@@ -153,6 +177,10 @@ static bool parse_change(char *const words[MAX_WORDS], unsigned count, vtx_chang
     uint32_t number;
 
     memset(change, 0, sizeof(*change));
+    if (count > 3U)
+    {
+        return false;
+    }
     if (count == 3U)
     {
         change->has_power = strcmp(words[1], "power") == 0 && parse_number(words[2], &number) && number <= UINT8_MAX;
@@ -195,9 +223,58 @@ static void run_vtx_command(char *const words[MAX_WORDS], unsigned count, bool i
     {
         const vtx_result_t result = vtx_control_request(&change, is_armed);
 
-        console_print(result == VTX_RESULT_OK ? "working" : result_text(result));
+        console_print(result == VTX_RESULT_OK ? "working" : vtx_result_text(result));
         console_print("\r\n");
     }
+}
+
+static bool parse_bytes(char *const *words, unsigned count, uint8_t *bytes)
+{
+    uint32_t number;
+
+    for (unsigned i = 0; i < count; i++)
+    {
+        if (!parse_number(words[i], &number) || number > UINT8_MAX)
+        {
+            return false;
+        }
+        bytes[i] = (uint8_t)number;
+    }
+    return true;
+}
+
+/* False when the line is not a command. */
+static bool parse_led_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting,
+                              uint8_t values[EC_SETTING_MAX_VALUES])
+{
+    if (count == 2U && strcmp(words[1], "next") == 0)
+    {
+        *setting = EC_SETTING_NEXT_COLOR;
+        return true;
+    }
+    if (count == 3U && (strcmp(words[1], "color") == 0 || strcmp(words[1], "brightness") == 0))
+    {
+        *setting = strcmp(words[1], "color") == 0 ? EC_SETTING_COLOR : EC_SETTING_BRIGHTNESS;
+        return parse_bytes(&words[2], 1, values);
+    }
+    *setting = EC_SETTING_PATTERN;
+    return count == 6U && strcmp(words[1], "pattern") == 0 && parse_bytes(&words[2], 4, values);
+}
+
+static bool parse_pilot_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting,
+                                uint8_t values[EC_SETTING_MAX_VALUES])
+{
+    *setting = EC_SETTING_PILOT_MODE;
+    values[0] = count == 2U && strcmp(words[1], "on") == 0;
+    return values[0] != 0U || (count == 2U && strcmp(words[1], "off") == 0);
+}
+
+static void change_ec_setting(ec_setting_t setting, const uint8_t *values, bool is_armed, uint32_t now_ms)
+{
+    const ec_result_t result = ec_settings_request(setting, values, is_armed, now_ms);
+
+    console_print(result == EC_RESULT_OK ? "working" : ec_result_text(result));
+    console_print("\r\n");
 }
 
 static unsigned split_words(char *line, char *words[MAX_WORDS])
@@ -229,6 +306,8 @@ static void run_line(char *line, bool is_armed, uint32_t now_ms)
 {
     char *words[MAX_WORDS] = {NULL};
     const unsigned count = split_words(line, words);
+    ec_setting_t setting;
+    uint8_t values[EC_SETTING_MAX_VALUES] = {0};
 
     if (count == 0U)
     {
@@ -241,6 +320,11 @@ static void run_line(char *line, bool is_armed, uint32_t now_ms)
     else if (strcmp(words[0], "ec") == 0)
     {
         print_ec_status(now_ms);
+    }
+    else if ((strcmp(words[0], "led") == 0 && parse_led_command(words, count, &setting, values)) ||
+             (strcmp(words[0], "pilot") == 0 && parse_pilot_command(words, count, &setting, values)))
+    {
+        change_ec_setting(setting, values, is_armed, now_ms);
     }
     else
     {
@@ -276,9 +360,7 @@ static void read_input(bool is_armed, uint32_t now_ms)
     }
 }
 
-/* -------------------------------------------------------- public functions */
-
-void console_commands_poll(bool is_armed, uint32_t now_ms)
+static void print_end_of_vtx_change(void)
 {
     const vtx_status_t status = vtx_control_status();
 
@@ -287,11 +369,32 @@ void console_commands_poll(bool is_armed, uint32_t now_ms)
         if (status.result != VTX_RESULT_OK)
         {
             console_print("vtx: ");
-            console_print(result_text(status.result));
+            console_print(vtx_result_text(status.result));
             console_print("\r\n");
         }
         print_vtx_status();
     }
     input.was_vtx_busy = status.is_busy;
+}
+
+static void print_end_of_ec_change(void)
+{
+    const bool is_busy = ec_settings_is_busy();
+
+    if (input.was_ec_busy && !is_busy)
+    {
+        console_print("ec: ");
+        console_print(ec_result_text(ec_settings_result()));
+        console_print("\r\n");
+    }
+    input.was_ec_busy = is_busy;
+}
+
+/* -------------------------------------------------------- public functions */
+
+void console_commands_poll(bool is_armed, uint32_t now_ms)
+{
+    print_end_of_vtx_change();
+    print_end_of_ec_change();
     read_input(is_armed, now_ms);
 }

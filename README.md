@@ -17,6 +17,7 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 - [Set up the receiver](#set-up-the-receiver)
 - [Set up video control on the radio](#set-up-video-control-on-the-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
+- [Change the LEDs and the pilot mode](#change-the-leds-and-the-pilot-mode)
 - [If something does not work](#if-something-does-not-work)
 - [More documentation](#more-documentation)
 
@@ -27,7 +28,8 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 - **Video:** choose one of 40 channels of the usual 5.8 GHz bands or type a frequency, set the power, and switch the VTX on or off. From an EdgeTX script, a switch, or the receiver's console.
 - **Current frequency:** the script shows what the VTX is on when you open it.
 - **FC board:** speaks DRL's *Dan* protocol with the second processor there, so status and battery voltage still work.
-- **Safety:** nothing about the video can be changed while the drone is armed.
+- **LEDs and pilot mode:** the same script changes them through the drone's own electronics. New in 1.2.0.
+- **Safety:** nothing about the video or the LEDs can be changed while the drone is armed.
 
 ## How the original system works
 
@@ -64,7 +66,7 @@ Things that are good to know:
 |---|---|---|
 | Radio link | DRL's own LoRa protocol | ExpressLRS 4.x, written for this chip from the ExpressLRS source code |
 | Sticks | SBUS | the same SBUS, CRSF as an option |
-| EC link | Dan | Dan, rebuilt: status, telemetry and ping. A kill is never sent |
+| EC link | Dan | Dan, rebuilt: status, telemetry, ping, and commands for the LEDs and the pilot mode. A kill is never sent |
 | Video channels | 8 fixed frequencies | bands A, B, E, F and Raceband, or any frequency from 5645 to 5945 MHz |
 | Video power | always the same level | P1, P2 and P3 |
 | Video control | only by DRL's own system | from an EdgeTX radio, with an answer from the VTX for every change |
@@ -95,7 +97,8 @@ flowchart LR
 
 | Firmware | Use it for |
 |---|---|
-| **[elrs-rx-mk22-v1.1.2.hex](firmware/elrs-rx-mk22-v1.1.2.hex)** | everything on this page |
+| **[elrs-rx-mk22-v1.1.2.hex](firmware/elrs-rx-mk22-v1.1.2.hex)** | everything on this page except the LEDs and the pilot mode |
+| [elrs-rx-mk22-v1.2.0.hex](firmware/elrs-rx-mk22-v1.2.0.hex) | the same with the LEDs and the pilot mode. New, only tested on a computer so far |
 | [elrs-rx-mk22-v1.0.6.hex](firmware/elrs-rx-mk22-v1.0.6.hex) ([release](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/tag/v1.0.6)) | the receiver only, without video control and Dan |
 
 ### 1. Install pyOCD
@@ -145,7 +148,7 @@ Open a terminal in the unpacked project folder and run this:
 pyocd flash -t k22f firmware/elrs-rx-mk22-v1.1.2.hex
 ```
 
-If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
+For 1.2.0, use its file name instead. If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
 
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
@@ -221,6 +224,24 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 **Without a radio:** the receiver's debug console (3.3 V, 115200 baud, PTC4 out, PTC3 in) takes `vtx R1`, `vtx 5800`, `vtx power 1`, `vtx off`, `vtx on` and `help`.
 
+## Change the LEDs and the pilot mode
+
+This needs firmware **1.2.0**. In the script, press **LEDs**. Changes are refused while the drone is armed, like all others.
+
+<p align="center"><img src="docs/images/led-page.png" alt="The LED page with color, brightness, pattern, speed, next color and pilot mode" width="480"></p>
+
+| Button | What it does |
+|---|---|
+| **-**, **+** | change the number on the screen. Nothing is sent yet |
+| **Set** at Color or Brightness | sends that one |
+| **Set** at Pattern or Speed | sends all four values, because the drone takes them only together |
+| **Next color** | goes one color further |
+| **Pilot ON**, **Pilot OFF** | sets DRL's pilot mode. It is saved, and the EC restarts |
+
+The drone's EC confirms that it took a command. The LEDs themselves never answer, so the page cannot show what is set now, and which color and pattern belongs to which number has to be tried out.
+
+**Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
+
 ## If something does not work
 
 | LED | Meaning |
@@ -237,6 +258,8 @@ After a few seconds, the top line shows the current frequency of the VTX.
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
+| *No answer. Does the receiver have firmware 1.2.0?* | The LED page needs 1.2.0. The rest of the script also works with 1.1.2 |
+| *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
 | *Refused: disarm first* | Disarm. The arm switch has to be on channel 5 |
 | The EC reports `VBAT FAULT`, `OSD COM FAIL` or `CAM NO CON` | Unplug everything, then plug in the battery **before** the EC's USB cable |
 
@@ -249,7 +272,7 @@ pyocd commander -t k22f -M attach --script tools/read_diagnostics.py -c receiver
 | Page | What is in it |
 |---|---|
 | [docs/ORIGINAL_SYSTEM.md](docs/ORIGINAL_SYSTEM.md) | how DRL's receiver, FC board and VTX work: pins, protocols, commands |
-| [docs/VTX_AND_EC.md](docs/VTX_AND_EC.md) | video control and the EC link of this firmware, with the bench test |
+| [docs/VTX_AND_EC.md](docs/VTX_AND_EC.md) | video control, LEDs, pilot mode and the EC link of this firmware, with the bench test |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | build and change the code in MCUXpresso IDE or with `make`, tests, all versions |
 
 To change the channel table, the switch or the limits, edit [`config/vtx_channels.h`](config/vtx_channels.h) and [`config/user_config.h`](config/user_config.h), and the top of the script.
@@ -261,6 +284,7 @@ This firmware is free software under the **GPL-3.0**, like [ExpressLRS](https://
 SHA-256 of the firmware files:
 
 ```
+4a091812bf3a5563f0eb720403061afac5e688ffc8465c65678975d4a5fd5cca  elrs-rx-mk22-v1.2.0.hex
 fd6f9cc6b055feed0dadec3de507a903faecc833caed3d5d65d6975f2ac2d2c8  elrs-rx-mk22-v1.1.2.hex
 f1239fb2894d2a0e23b205170ea5606e823a173ab6cfc51b6592ea5933a5d3c6  elrs-rx-mk22-v1.0.6.hex
 ```

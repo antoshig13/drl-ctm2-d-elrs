@@ -3,6 +3,10 @@
 -- receiver (firmware 1.1.2 or newer), over the ELRS radio link. When it opens, it
 -- asks for the VTX's current frequency.
 --
+-- The LED page changes the LEDs and the pilot mode through the drone's EC. It needs
+-- receiver firmware 1.2.0 or newer. The EC cannot tell what is set now, so the page
+-- starts with the values below.
+--
 -- Copy this file to /SCRIPTS/TOOLS/ on the SD card and start "CTM VTX" from the
 -- Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
 --
@@ -22,7 +26,10 @@ local BANDS = {
 -- The same limits as in config/user_config.h. The receiver checks them again.
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
--- ----------------------------------------------- frames, see vtx_remote.h
+-- What the LED page starts with, 0 to 255. Which colors and patterns exist is up to the LED controller.
+local led = { color = 0, brightness = 50, pattern = 0, speed = 30 }
+
+-- ------------------------------ frames, see vtx_remote.h, ec_remote.h and ec_settings.h
 
 local FRAME_TYPE = 0x7E
 local RECEIVER = 0xEC
@@ -31,6 +38,8 @@ local THIS_SCRIPT = 0xEF
 
 local GET, SET, STATUS = 0x10, 0x11, 0x90
 local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
+local EC_SET, EC_RESULT = 0x12, 0x91
+local NEXT_COLOR, COLOR, BRIGHTNESS, PATTERN, PILOT_MODE = 1, 2, 3, 4, 5
 local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED = 1, 2, 4, 8, 16, 32
 
 -- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
@@ -44,6 +53,13 @@ local RESULTS = {
   [4] = "The VTX refused it",
   [5] = "The VTX did not confirm it",
   [6] = "Choose a channel first",
+}
+
+local EC_RESULTS = {
+  [1] = RESULTS[1],
+  [2] = RESULTS[2],
+  [3] = "The EC does not answer",
+  [4] = "The EC is still busy, try again",
 }
 
 -- In units of 10 ms, like getTime(). An answer takes seconds at a low telemetry ratio.
@@ -63,6 +79,7 @@ local lastSendTime = -REPEAT_AFTER
 local requestNumber
 local note                    -- a text about the last action, nil when it is old
 local noteTime = 0
+local pilotMode               -- 1 or 0 once the EC has taken it from here, nil before
 
 local isCrossfire = true      -- whether the radio's module speaks CRSF
 local hearsReceiver           -- whether the transmitter gets telemetry, nil before its first status
@@ -108,21 +125,32 @@ local function askTransmitter()
 end
 
 local function sendRequest()
-  send({ SET, request.number, request.what, bit32.band(request.mhz, 0xFF), bit32.rshift(request.mhz, 8),
-         request.power, request.on })
+  send(request.payload)
 end
 
-local function change(what, mhz, power, on)
+-- Sends a request until the receiver answers it. The payload still lacks the number.
+local function start(newRequest, payload)
   if has(ARMED) and not isOutdated() then
     say(RESULTS[1])
     return
   end
   requestNumber = requestNumber % 255 + 1
-  request = { number = requestNumber, what = what, mhz = mhz or 0, power = power or 0, on = on or 0,
-              isAccepted = false }
+  table.insert(payload, 2, requestNumber)
+  request = newRequest
+  request.number, request.payload, request.isAccepted = requestNumber, payload, false
   requestTime = getTime()
   say("Sending")
   sendRequest()
+end
+
+local function change(what, mhz, power, on)
+  mhz, power, on = mhz or 0, power or 0, on or 0
+  start({ what = what, mhz = mhz, power = power, on = on },
+        { SET, what, bit32.band(mhz, 0xFF), bit32.rshift(mhz, 8), power, on })
+end
+
+local function changeEc(setting, a, b, c, d)
+  start({ setting = setting, value = a }, { EC_SET, setting, a or 0, b or 0, c or 0, d or 0 })
 end
 
 local function finish(text)
@@ -176,11 +204,26 @@ local function handleStatus(data)
   end
 end
 
+local function handleEcResult(number, result)
+  if request == nil or number ~= request.number then
+    return
+  elseif result ~= 0 then
+    finish(EC_RESULTS[result] or ("Error " .. result))
+  elseif request.setting == PILOT_MODE then
+    pilotMode = request.value
+    finish("Done, the EC saves it and restarts")
+  else
+    finish("Done, the EC passed it on to the LEDs")
+  end
+end
+
 local function readAnswers()
   local frameType, data = crossfireTelemetryPop()
   while frameType do
     if frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == STATUS and data[9] then
       handleStatus(data)
+    elseif frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == EC_RESULT and data[5] then
+      handleEcResult(data[4], data[5])
     elseif frameType == TRANSMITTER_STATUS and data[2] == TRANSMITTER and data[6] then
       hearsReceiver = bit32.band(data[6], HEARS_RECEIVER) ~= 0
       transmitterTime = getTime()
@@ -189,11 +232,20 @@ local function readAnswers()
   end
 end
 
+local function describeSilence()
+  if request.isAccepted then
+    return "The change was not confirmed"
+  elseif request.setting and status and hearsReceiver then
+    return "No answer. Does the receiver have firmware 1.2.0?"
+  end
+  return "No answer from the receiver"
+end
+
 local function talk()
   local now = getTime()
   readAnswers()
   if request and now - requestTime > GIVE_UP_AFTER then
-    finish(request.isAccepted and "The change was not confirmed" or "No answer from the receiver")
+    finish(describeSilence())
   end
   if request then
     if now - lastSendTime >= REPEAT_AFTER then
@@ -213,12 +265,13 @@ end
 
 -- ------------------------------------------------------------- buttons on pages
 
--- A page is a list of buttons: x, y, w, h, text, action, and optionally mhz, power or on,
--- which it stands for. "row" is what PAGE jumps over.
+-- A page is a list of buttons: x, y, w, h, text, action, and optionally mhz, power, on or
+-- pilotMode, which it stands for. "row" is what PAGE jumps over.
 local mainPage = {}
 local keypad = {}
+local ledPage = {}
 local page = mainPage
-local cursor = { [mainPage] = 1, [keypad] = 1 }
+local cursor = { [mainPage] = 1, [keypad] = 1, [ledPage] = 1 }
 local typed = ""
 
 local function add(target, button)
@@ -260,9 +313,10 @@ local function makeMainPage()
     end
   end
   local y, row = 200, #BANDS + 1
-  add(mainPage, { x = 30, y = y, w = 98, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  add(mainPage, { x = 30, y = y, w = 82, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  add(mainPage, { x = 117, y = y, w = 53, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
   for power = 1, 4 do
-    add(mainPage, { x = 136 + (power - 1) * 48, y = y, w = 45, h = 32, row = row, text = "P" .. power,
+    add(mainPage, { x = 178 + (power - 1) * 39, y = y, w = 36, h = 32, row = row, text = "P" .. power,
                     power = power, action = function() change(SET_POWER, nil, power) end })
   end
   add(mainPage, { x = 338, y = y, w = 66, h = 32, row = row, text = "ON", on = true,
@@ -288,6 +342,45 @@ local function makeKeypad()
                 action = function() open(mainPage) end })
 end
 
+local function setPattern()
+  changeEc(PATTERN, led.color, led.pattern, led.brightness, led.speed)
+end
+
+local LED_ROWS = {
+  { name = "Color", key = "color", step = 1, min = 0, set = function() changeEc(COLOR, led.color) end },
+  { name = "Brightness", key = "brightness", step = 10, min = 0,
+    set = function() changeEc(BRIGHTNESS, led.brightness) end },
+  { name = "Pattern", key = "pattern", step = 1, min = 0, set = setPattern },
+  { name = "Speed", key = "speed", step = 5, min = 5, set = setPattern },
+}
+
+local function ledRowY(row)
+  return 40 + (row - 1) * 38
+end
+
+local function addStep(row, x, text, step)
+  local setting = LED_ROWS[row]
+  add(ledPage, { x = x, y = ledRowY(row), w = 70, h = 32, row = row, text = text, action = function()
+    led[setting.key] = math.max(setting.min, math.min(255, led[setting.key] + step))
+  end })
+end
+
+local function makeLedPage()
+  for row = 1, #LED_ROWS do
+    addStep(row, 130, "-", -LED_ROWS[row].step)
+    addStep(row, 280, "+", LED_ROWS[row].step)
+    add(ledPage, { x = 365, y = ledRowY(row), w = 110, h = 32, row = row, text = "Set", action = LED_ROWS[row].set })
+  end
+  local y, row = 200, #LED_ROWS + 1
+  add(ledPage, { x = 10, y = y, w = 90, h = 32, row = row, text = "Back", action = function() open(mainPage) end })
+  add(ledPage, { x = 110, y = y, w = 120, h = 32, row = row, text = "Next color",
+                 action = function() changeEc(NEXT_COLOR) end })
+  add(ledPage, { x = 240, y = y, w = 115, h = 32, row = row, text = "Pilot ON", pilotMode = 1,
+                 action = function() changeEc(PILOT_MODE, 1) end })
+  add(ledPage, { x = 360, y = y, w = 115, h = 32, row = row, text = "Pilot OFF", pilotMode = 0,
+                 action = function() changeEc(PILOT_MODE, 0) end })
+end
+
 local function isVisible(button)
   return button.power == nil or button.power <= (status and status.maxPower or 3)
 end
@@ -300,9 +393,13 @@ local function stateOf(button)
   if request then
     if (button.mhz and request.what == SET_FREQUENCY and button.mhz == request.mhz)
         or (button.power and request.what == SET_POWER and button.power == request.power)
-        or (on ~= nil and request.what == SET_ON and on == (request.on == 1)) then
+        or (on ~= nil and request.what == SET_ON and on == (request.on == 1))
+        or (button.pilotMode and request.setting == PILOT_MODE and button.pilotMode == request.value) then
       return "wanted"
     end
+  end
+  if button.pilotMode then
+    return button.pilotMode == pilotMode and "confirmed" or nil
   end
   if isOutdated() or not has(CONFIRMED) then
     return nil
@@ -349,7 +446,9 @@ local function describeChannel()
 end
 
 local function headline()
-  if status == nil then
+  if page == ledPage then
+    return "LEDs and pilot mode"
+  elseif status == nil then
     return "Reading the VTX"
   elseif isOutdated() then
     return "Contact lost"
@@ -372,6 +471,8 @@ local function footer()
     return note
   elseif page == keypad then
     return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
+  elseif page == ledPage and not isOutdated() and not has(ARMED) then
+    return "Set on Pattern or Speed sends all four values"
   end
   return describeState()
 end
@@ -384,6 +485,11 @@ local function draw()
   if page == mainPage then
     for row = 1, #BANDS do
       lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], WHITE)
+    end
+  elseif page == ledPage then
+    for row = 1, #LED_ROWS do
+      lcd.drawText(10, ledRowY(row) + 6, LED_ROWS[row].name, WHITE)
+      lcd.drawText(240, ledRowY(row) + 6, tostring(led[LED_ROWS[row].key]), CENTER + WHITE)
     end
   else
     lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
@@ -464,6 +570,7 @@ local function init()
   requestNumber = getTime() % 255 + 1 -- not where the last run started
   makeMainPage()
   makeKeypad()
+  makeLedPage()
 end
 
 local function run(event, touchState)

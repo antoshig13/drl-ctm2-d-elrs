@@ -16,7 +16,7 @@ Keep the VTX cool, for example with a fan.
 
 1. If the VTX never answers, unplug everything and check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11.
-2. Flash 1.1.2 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
+2. Flash 1.1.2 or 1.2.0 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and flash 1.0.6 again.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
@@ -26,7 +26,9 @@ Keep the VTX cool, for example with a fan.
 6. Do the same from the radio with the script below. Then arm without propellers and check that a change
    is refused.
 7. On the EC's USB console type `dan_ping 10`. `PING RESPONSE` means that the Dan link works in both directions.
-8. Switch the radio off while armed. SBUS has to stop and the motors with it.
+8. With 1.2.0: press *Next color* on the LED page. The LEDs should change. Press *Pilot ON*: the EC restarts, and `info` on its
+   USB console should then show `Pilot Mode: 1`. *Pilot OFF* undoes it.
+9. Switch the radio off while armed. SBUS has to stop and the motors with it.
 
 ## Controlling the VTX
 
@@ -74,6 +76,41 @@ The standard ELRS *VTX Admin* sends band and channel numbers without an answer, 
 did, and it has no free frequency. The receiver's page in the ELRS script can only show lists. The new script sends
 its own frames, repeats them until the receiver answers, and shows what the VTX has confirmed. It works through an
 unmodified ELRS transmitter.
+
+## LEDs and pilot mode
+
+New in 1.2.0. The LEDs belong to an LED controller on the flight controller board, and only the EC talks to it. The
+receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as typing it on the EC's USB port:
+
+| In the script | On the receiver's console | Line for the EC |
+|---|---|---|
+| Next color | `led next` | `led advance` |
+| Color | `led color 3` | `led color 3` |
+| Brightness | `led brightness 50` | `led brightness 50` |
+| Pattern, Speed | `led pattern 3 2 50 30` | `led parameters 3 2 50 30`: color, pattern, brightness, frames per second |
+| Pilot ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
+
+![The LED page](images/led-page.png)
+
+- The console of the EC can do much more, for example kill the drone. So the receiver only sends the lines in this
+  table, with numbers from 0 to 255, and never text from the radio.
+- The EC acknowledges that it took a line. It passes LED commands on without an answer, so "Done" does not prove that the
+  LEDs changed.
+- Which colors and patterns exist, and whether they are kept after a power cycle, is decided by the LED controller. Its
+  firmware is not known. Start with a low brightness.
+- Changes are refused while armed, and in particular the pilot mode, because it restarts the EC.
+
+**What the pilot mode does**, read from the EC's original firmware: it is a switch, on or off. Setting it also sets three
+others, saves all four, and restarts the EC.
+
+| With the pilot mode on | EC setting |
+|---|---|
+| "Armed" and "failsafe" come from Betaflight instead of the receiver | poll for FC arm |
+| While disarmed, radio channel 6 going above its middle moves the LEDs to the next color. It has to go below the middle again before the next step | `poll_rc_color_toggle` |
+| The OSD shows no warnings from the start-up checks | `diagnostics_override` |
+| The OSD title says "(Pilot)" | |
+
+It does not choose an LED pattern. `Pilot OFF` switches all of these off, also if they were set one by one before.
 
 ## The EC link
 

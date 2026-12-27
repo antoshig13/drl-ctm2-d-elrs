@@ -33,6 +33,16 @@ typedef struct
     int8_t temperature_c;
 } ec_telemetry_t;
 
+typedef enum
+{
+    EC_DELIVERY_NONE, /* nothing was sent yet */
+    EC_DELIVERY_WAITING,
+    EC_DELIVERY_TAKEN,
+    EC_DELIVERY_NO_ANSWER,
+} ec_delivery_t;
+
+#define EC_CONSOLE_LINE_CAPACITY 40U /* with the zero at the end, the EC takes up to 64 */
+
 /* Takes over UART0. The channel is the race channel, 1 to 8. */
 void ec_link_open(uint8_t channel, uint32_t now_ms);
 
@@ -53,5 +63,15 @@ bool ec_link_is_heard(uint32_t now_ms);
 
 /* True once when the EC says that it has switched itself off because of an earlier kill. */
 bool ec_link_take_kill_notice(void);
+
+/*
+ * Runs a line on the EC's console, as if it was typed on its USB port. Any command works,
+ * so only fixed texts belong here and never something from the radio. False when the link is
+ * closed or the last line is still on its way.
+ */
+bool ec_link_send_console_line(const char *line, uint32_t now_ms);
+
+/* Of the last line. The EC confirms that it took a line before it runs it, not what came out of it. */
+ec_delivery_t ec_link_console_delivery(void);
 
 #endif

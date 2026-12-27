@@ -173,6 +173,8 @@ Two wires at 115200 baud, 8N1. It was read from both firmwares, and they match.
 | RX to EC | `0x21` | status: armed, failsafe, killed, race ready, paired, channel, link health |
 | RX to EC | `0xEE`, `0xEF` | kill, revive |
 | RX to EC | `0x01` | got your telemetry |
+| RX to EC | `0xCE` | a line for the EC's console: `00`, its length, the text with a zero at the end. Any console command works |
+| EC to RX | `0x01` | got your console line |
 | EC to RX | `0x22` | telemetry, 21 bytes: battery voltage, yaw, pitch, roll, altitude, temperature |
 
 To test the link, take the propellers off and type `info` and then `dan_ping 10` on the EC's USB console (`11` for race channel 2,

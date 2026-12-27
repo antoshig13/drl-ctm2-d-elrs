@@ -18,6 +18,7 @@
 #include "drivers/time.h"
 #include "drivers/watchdog.h"
 #include "ec/ec_link.h"
+#include "ec/ec_remote.h"
 #include "fc/fc_port.h"
 #include "link/receiver_link.h"
 #include "status_leds.h"
@@ -251,7 +252,8 @@ static bool is_armed_or_was(void)
 
 static void on_private_frame(const uint8_t *frame)
 {
-    if (vtx_remote_handle(frame, is_armed_or_was(), crsf_router_send_to_transmitter))
+    if (vtx_remote_handle(frame, is_armed_or_was(), crsf_router_send_to_transmitter) ||
+        ec_remote_handle(frame, is_armed_or_was(), time_ms(), crsf_router_send_to_transmitter))
     {
         return;
     }
@@ -470,6 +472,7 @@ static void run_ec_link(uint32_t now_ms)
     ec_telemetry_t telemetry;
 
     ec_link_poll(&input, now_ms);
+    ec_remote_poll(crsf_router_send_to_transmitter);
     if (ec_link_take_telemetry(&telemetry))
     {
         forward_battery_voltage(&telemetry, now_ms);
@@ -567,6 +570,7 @@ static void start_vtx(void)
     app.vtx_switch_value = RC_VALUE_UNSET;
     vtx_switch_init();
     vtx_remote_init();
+    ec_remote_init();
     vtx_control_init(&setup, time_ms());
 }
 
