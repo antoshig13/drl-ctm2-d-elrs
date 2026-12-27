@@ -1,6 +1,7 @@
 -- TNS|CTM VTX|TNE
 -- Sets the channel, the power and the output of the VTX on a drone with the CTM
--- receiver (firmware 1.1.0 or newer), over the ELRS radio link.
+-- receiver (firmware 1.1.2 or newer), over the ELRS radio link. When it opens, it
+-- asks for the VTX's current frequency.
 --
 -- Copy this file to /SCRIPTS/TOOLS/ on the SD card and start "CTM VTX" from the
 -- Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
@@ -25,11 +26,16 @@ local MIN_MHZ, MAX_MHZ = 5645, 5945
 
 local FRAME_TYPE = 0x7E
 local RECEIVER = 0xEC
+local TRANSMITTER = 0xEE
 local THIS_SCRIPT = 0xEF
 
 local GET, SET, STATUS = 0x10, 0x11, 0x90
 local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
 local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED = 1, 2, 4, 8, 16, 32
+
+-- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
+local PARAMETER_WRITE, TRANSMITTER_STATUS = 0x2D, 0x2E
+local HEARS_RECEIVER = 1
 
 local RESULTS = {
   [1] = "Refused: disarm first",
@@ -46,6 +52,8 @@ local REFRESH_AFTER = 1000
 local GIVE_UP_AFTER = 3000
 local OUTDATED_AFTER = 2500
 local NOTE_LASTS = 500
+local ASK_TRANSMITTER_EVERY = 100
+local TRANSMITTER_SILENT_AFTER = 400
 
 local status                  -- the last answer of the receiver, nil before the first
 local statusTime = 0
@@ -55,6 +63,11 @@ local lastSendTime = -REPEAT_AFTER
 local requestNumber
 local note                    -- a text about the last action, nil when it is old
 local noteTime = 0
+
+local isCrossfire = true      -- whether the radio's module speaks CRSF
+local hearsReceiver           -- whether the transmitter gets telemetry, nil before its first status
+local transmitterTime         -- of its last status, or of the start
+local askedTransmitterTime = 0
 
 -- ------------------------------------------------------------------ radio link
 
@@ -71,13 +84,26 @@ local function isOutdated()
   return status == nil or getTime() - statusTime > OUTDATED_AFTER
 end
 
-local function send(payload)
-  local frame = { RECEIVER, THIS_SCRIPT }
+-- Returns whether the radio took the frame. It holds only one at a time.
+local function push(frameType, destination, payload)
+  local frame = { destination, THIS_SCRIPT }
   for i = 1, #payload do
     frame[#frame + 1] = payload[i]
   end
-  if crossfireTelemetryPush(FRAME_TYPE, frame) then
+  local isQueued = crossfireTelemetryPush(frameType, frame)
+  isCrossfire = isQueued ~= nil
+  return isQueued
+end
+
+local function send(payload)
+  if push(FRAME_TYPE, RECEIVER, payload) then
     lastSendTime = getTime()
+  end
+end
+
+local function askTransmitter()
+  if push(PARAMETER_WRITE, TRANSMITTER, { 0, 0 }) then
+    askedTransmitterTime = getTime()
   end
 end
 
@@ -102,6 +128,17 @@ end
 local function finish(text)
   request = nil
   say(text)
+end
+
+-- Why nothing can come back from the receiver, nil when no reason is known.
+local function linkProblem()
+  if not isCrossfire then
+    return "Set the radio's module to CRSF in the model setup"
+  elseif getTime() - transmitterTime > TRANSMITTER_SILENT_AFTER then
+    return "The ELRS transmitter does not answer the radio"
+  elseif hearsReceiver == false then
+    return "The transmitter gets no telemetry from the receiver"
+  end
 end
 
 local function describeState()
@@ -144,6 +181,9 @@ local function readAnswers()
   while frameType do
     if frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == STATUS and data[9] then
       handleStatus(data)
+    elseif frameType == TRANSMITTER_STATUS and data[2] == TRANSMITTER and data[6] then
+      hearsReceiver = bit32.band(data[6], HEARS_RECEIVER) ~= 0
+      transmitterTime = getTime()
     end
     frameType, data = crossfireTelemetryPop()
   end
@@ -163,8 +203,11 @@ local function talk()
         sendRequest() -- the receiver carries out a repeated request only once
       end
     end
-  elseif now - lastSendTime >= (isOutdated() and REPEAT_AFTER or REFRESH_AFTER) then
+  elseif now - lastSendTime >= ((isOutdated() or not has(CONFIRMED)) and REPEAT_AFTER or REFRESH_AFTER) then
     send({ GET })
+  end
+  if now - askedTransmitterTime >= ASK_TRANSMITTER_EVERY then
+    askTransmitter()
   end
 end
 
@@ -298,29 +341,34 @@ local function nameOf(mhz)
   return ""
 end
 
+local function describeChannel()
+  if status.mhz == 0 then
+    return "Channel unknown"
+  end
+  return nameOf(status.mhz) .. status.mhz .. " MHz"
+end
+
 local function headline()
   if status == nil then
-    return "No contact yet"
+    return "Reading the VTX"
   elseif isOutdated() then
     return "Contact lost"
   elseif has(BUSY) then
     return "Changing"
-  elseif not has(CONFIRMED) and status.mhz == 0 and has(ANSWERS) then
-    return "Channel set by the VTX itself"
   elseif not has(CONFIRMED) then
-    return "Not confirmed"
-  elseif not has(ON) then
-    return "VTX OFF"
+    return describeChannel() .. "  not confirmed"
   end
-  local channel = status.mhz == 0 and "own channel" or nameOf(status.mhz) .. status.mhz .. " MHz"
-  return channel .. (status.power > 0 and "  P" .. status.power or "") .. "  ON"
+  return describeChannel() .. (status.power > 0 and "  P" .. status.power or "") .. (has(ON) and "  ON" or "  OFF")
 end
 
 local function footer()
   if note and request == nil and getTime() - noteTime > NOTE_LASTS then
     note = nil
   end
-  if note then
+  local problem = isOutdated() and linkProblem()
+  if problem then
+    return problem
+  elseif note then
     return note
   elseif page == keypad then
     return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
@@ -412,6 +460,7 @@ local function handleEvent(event, touchState)
 end
 
 local function init()
+  transmitterTime = getTime()
   requestNumber = getTime() % 255 + 1 -- not where the last run started
   makeMainPage()
   makeKeypad()

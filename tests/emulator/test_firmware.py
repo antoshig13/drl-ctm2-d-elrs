@@ -218,6 +218,8 @@ class Vtx:
         self.device = device
         self.commands = []
         self.type = b"vTX"
+        self.synthesizer = b"0x35000076"
+        self.power = b"3900.000 6100.000 2"
 
     def answer(self):
         assert self.device.driven_level(2, 2) == 0, "PTC2 has to stay low, or the VTX is off"
@@ -228,7 +230,13 @@ class Vtx:
             word, _, argument = line.partition(b" ")
             if word == b"wr_ut":
                 self.type = argument
-            answers = {b"rd_ut": self.type, b"rd_ld": b"2", b"rd_gpio": b"0xDC30" if self.type == b"vTX" else b"0x1C30"}
+            elif word == b"wr_synth":
+                self.synthesizer = argument.removeprefix(b"6 ")
+            elif word == b"wr_pwr_lvl_tbl":
+                self.power = b"3900.000 6100.000 " + argument[-1:]
+                continue  # the only one without an answer
+            answers = {b"rd_ut": self.type, b"rd_ld": b"2", b"rd_gpio": b"0xDC36" if self.type == b"vTX" else b"0x1C36",
+                       b"rd_synth": self.synthesizer, b"rd_pwr_lvl_tbl": self.power, b"rd_freq": b"5665.000000 1.234000"}
             self.device.vtx_input += answers.get(word, b"ACK") + b"\n"
 
 

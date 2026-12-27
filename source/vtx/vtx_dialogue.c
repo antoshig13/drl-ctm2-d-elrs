@@ -3,6 +3,11 @@
 #include <string.h>
 
 #define TRANSMIT_SWITCHES 0xC000U /* RB15 and RB14 of the dsPIC */
+#define CHANNEL_PINS 0x000FU
+
+/* Register 6 of the synthesizer as the VTX has it. Bit 6 is the RF output, the VTX adds the power. */
+#define SYNTHESIZER_ON "0x35000076"
+#define SYNTHESIZER_OFF "0x35000036"
 
 /* ------------------------------------------------------------------- steps */
 
@@ -14,12 +19,14 @@ static bool is_needed(vtx_step_t step, const vtx_setup_t *setup)
     case VTX_STEP_SET_POWER:
     case VTX_STEP_READ_POWER:
         return setup->is_on && setup->power_level != VTX_POWER_UNCHANGED;
-    case VTX_STEP_SET_FREQUENCY:
-        return setup->is_on && setup->frequency_mhz != VTX_FREQUENCY_UNKNOWN;
+    case VTX_STEP_SET_FREQUENCY: /* also applies the power and the RF output */
+        return setup->frequency_mhz != VTX_FREQUENCY_UNKNOWN;
     case VTX_STEP_CLEAR_SWITCHES:
         return !setup->is_on;
     case VTX_STEP_READ_LOCK:
         return setup->is_on;
+    case VTX_STEP_READ_CHANNEL:
+        return setup->frequency_mhz == VTX_FREQUENCY_UNKNOWN;
     default:
         return true;
     }
@@ -58,9 +65,14 @@ static void append_number(vtx_command_t *command, uint32_t number)
     append(command, start);
 }
 
+static const char *synthesizer_output(const vtx_setup_t *setup)
+{
+    return setup->is_on ? SYNTHESIZER_ON : SYNTHESIZER_OFF;
+}
+
 /*
- * The VTX switches its output on by itself, but only while its unit type is "vTX".
- * So the type is what keeps it off.
+ * The VTX sets its transmit switches by itself, but only while its unit type is "vTX".
+ * So the type is what keeps them off.
  */
 static const char *unit_type(const vtx_setup_t *setup)
 {
@@ -72,7 +84,7 @@ static char power_code(const vtx_setup_t *setup)
     return (char)('0' + setup->power_level - 1U);
 }
 
-vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup)
+vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, uint8_t channel)
 {
     vtx_command_t command = {.length = 0};
 
@@ -85,6 +97,13 @@ vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup)
         break;
     case VTX_STEP_READ_POWER:
         append(&command, "rd_pwr_lvl_tbl 2");
+        break;
+    case VTX_STEP_SET_OUTPUT:
+        append(&command, "wr_synth 6 ");
+        append(&command, synthesizer_output(setup));
+        break;
+    case VTX_STEP_READ_OUTPUT:
+        append(&command, "rd_synth 6");
         break;
     case VTX_STEP_SET_FREQUENCY:
         append(&command, "set_freq ");
@@ -103,12 +122,21 @@ vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup)
     case VTX_STEP_READ_LOCK:
         append(&command, "rd_ld");
         break;
+    case VTX_STEP_READ_CHANNEL:
+        append(&command, "rd_freq ");
+        append_number(&command, channel);
+        break;
     default:
         append(&command, "rd_gpio");
         break;
     }
     append(&command, "\r\n");
     return command;
+}
+
+bool vtx_dialogue_has_answer(vtx_step_t step)
+{
+    return step != VTX_STEP_SET_POWER;
 }
 
 /* ----------------------------------------------------------------- answers */
@@ -169,6 +197,15 @@ static vtx_answer_t judge_power(const vtx_setup_t *setup, const char *line)
     return line[length - 1U] == power_code(setup) ? VTX_ANSWER_GOOD : VTX_ANSWER_BAD;
 }
 
+static vtx_answer_t judge_output(const vtx_setup_t *setup, const char *line)
+{
+    if (is_text(line, synthesizer_output(setup)))
+    {
+        return VTX_ANSWER_GOOD;
+    }
+    return starts_with(line, "0x") ? VTX_ANSWER_BAD : VTX_ANSWER_NONE;
+}
+
 static vtx_answer_t judge_type(const vtx_setup_t *setup, const char *line)
 {
     if (is_text(line, unit_type(setup)))
@@ -188,7 +225,7 @@ static vtx_answer_t judge_lock(const char *line)
     return is_text(line, "1") || is_text(line, "2") ? VTX_ANSWER_GOOD : VTX_ANSWER_NONE;
 }
 
-static vtx_answer_t judge_switches(const vtx_setup_t *setup, const char *line)
+static vtx_answer_t judge_pins(const vtx_setup_t *setup, const char *line)
 {
     const uint32_t expected = setup->is_on ? TRANSMIT_SWITCHES : 0U;
     uint32_t pins;
@@ -198,6 +235,13 @@ static vtx_answer_t judge_switches(const vtx_setup_t *setup, const char *line)
         return VTX_ANSWER_NONE;
     }
     return (pins & TRANSMIT_SWITCHES) == expected ? VTX_ANSWER_GOOD : VTX_ANSWER_NOT_YET;
+}
+
+static vtx_answer_t judge_channel(const char *line)
+{
+    uint16_t frequency_mhz;
+
+    return vtx_dialogue_read_channel(line, &frequency_mhz) ? VTX_ANSWER_GOOD : VTX_ANSWER_NONE;
 }
 
 static vtx_answer_t judge_acknowledgement(const char *line)
@@ -215,26 +259,50 @@ vtx_answer_t vtx_dialogue_judge(vtx_step_t step, const vtx_setup_t *setup, const
     {
     case VTX_STEP_READ_POWER:
         return judge_power(setup, line);
+    case VTX_STEP_READ_OUTPUT:
+        return judge_output(setup, line);
     case VTX_STEP_READ_TYPE:
         return judge_type(setup, line);
     case VTX_STEP_READ_LOCK:
         return judge_lock(line);
-    case VTX_STEP_READ_SWITCHES:
-        return judge_switches(setup, line);
+    case VTX_STEP_READ_PINS:
+        return judge_pins(setup, line);
+    case VTX_STEP_READ_CHANNEL:
+        return judge_channel(line);
     default:
         return judge_acknowledgement(line);
     }
 }
 
-bool vtx_dialogue_read_switches(const char *line, bool *is_transmitting)
+bool vtx_dialogue_read_pins(const char *line, vtx_pins_t *pins)
 {
-    uint32_t pins;
+    uint32_t value;
 
-    if (!parse_hex(line, &pins))
+    if (!parse_hex(line, &value))
     {
         return false;
     }
-    *is_transmitting = (pins & TRANSMIT_SWITCHES) != 0U;
+    pins->is_transmitting = (value & TRANSMIT_SWITCHES) != 0U;
+    pins->channel = (uint8_t)(value & CHANNEL_PINS);
+    return true;
+}
+
+/* "5665.000000 1.234000", the frequency and the gain. Only the whole MHz count. */
+bool vtx_dialogue_read_channel(const char *line, uint16_t *frequency_mhz)
+{
+    uint16_t number = 0;
+    unsigned length = 0;
+
+    while (length < 4U && line[length] >= '0' && line[length] <= '9')
+    {
+        number = (uint16_t)(number * 10U + (uint16_t)(line[length] - '0'));
+        length++;
+    }
+    if (length != 4U || line[length] != '.' || strchr(line, ' ') == NULL)
+    {
+        return false;
+    }
+    *frequency_mhz = number;
     return true;
 }
 

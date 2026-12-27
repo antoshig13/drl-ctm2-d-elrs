@@ -11,6 +11,7 @@
 
 #define ANSWER_TIMEOUT_MS 500U
 #define MAX_TRIES 3U
+#define SILENT_COMMAND_TIME_MS 100U
 
 /* The VTX checks its lock once per second and switches its output back on only after that. */
 #define SETTLE_TIME_MS 1500U
@@ -29,7 +30,7 @@ _Static_assert(USER_VTX_MAX_POWER_LEVEL <= VTX_HIGHEST_POWER_LEVEL, "the VTX has
 typedef enum
 {
     JOB_NONE,
-    JOB_MONITOR, /* only reads the transmit switches */
+    JOB_MONITOR, /* only reads */
     JOB_CHANGE,
     JOB_RESTORE,
 } job_t;
@@ -63,7 +64,9 @@ typedef struct
     bool is_answering;
     uint8_t silent_monitors;
     bool is_confirmed;
-    bool is_transmitting;
+    vtx_pins_t pins;
+    uint16_t own_frequency_mhz;   /* of the channel that its pins select, once it was read */
+    uint16_t tuned_frequency_mhz; /* the last one that it took from here since it started */
     vtx_result_t result;
     bool has_confirmed_change;
 
@@ -80,10 +83,37 @@ static bool has_passed(uint32_t time_ms, uint32_t now_ms)
 
 /* -------------------------------------------------------------------- jobs */
 
+/* Power, on and off need a set_freq to take effect, so without a chosen frequency its own one is sent. */
+static vtx_setup_t setup_to_send(void)
+{
+    vtx_setup_t setup = vtx.setup;
+
+    if (setup.frequency_mhz == VTX_FREQUENCY_UNKNOWN)
+    {
+        setup.frequency_mhz = vtx.own_frequency_mhz;
+    }
+    return setup;
+}
+
+static uint32_t pause_before(vtx_step_t step)
+{
+    switch (step)
+    {
+    case VTX_STEP_READ_POWER:
+        return SILENT_COMMAND_TIME_MS;
+    case VTX_STEP_READ_LOCK:
+        return SETTLE_TIME_MS;
+    default:
+        return 0;
+    }
+}
+
 static void enter_step(vtx_step_t step, uint32_t now_ms)
 {
-    vtx.step = vtx_dialogue_next_step(step, &vtx.setup);
-    vtx.next_send_ms = now_ms + (vtx.step == VTX_STEP_READ_LOCK ? SETTLE_TIME_MS : 0U);
+    const vtx_setup_t setup = setup_to_send();
+
+    vtx.step = vtx_dialogue_next_step(step, &setup);
+    vtx.next_send_ms = now_ms + pause_before(vtx.step);
     vtx.is_waiting = false;
     vtx.tries = 0;
     vtx.checks_until_ms = now_ms + CHECK_TIMEOUT_MS;
@@ -95,7 +125,7 @@ static void start_job(job_t job, const vtx_setup_t *setup, uint32_t now_ms)
     vtx.setup = *setup;
     if (job == JOB_MONITOR)
     {
-        enter_step(VTX_STEP_READ_SWITCHES, now_ms);
+        enter_step(VTX_STEP_READ_PINS, now_ms);
         return;
     }
     vtx.is_confirmed = false;
@@ -127,8 +157,20 @@ static void finish_restore(vtx_result_t result)
     }
 }
 
+/* It has started on its own channel, and nothing else was ever asked for. */
+static bool is_untouched_as_wanted(void)
+{
+    return vtx.wanted.is_on && vtx.wanted.frequency_mhz == VTX_FREQUENCY_UNKNOWN &&
+           vtx.own_frequency_mhz != VTX_FREQUENCY_UNKNOWN && vtx.tuned_frequency_mhz == VTX_FREQUENCY_UNKNOWN &&
+           vtx.restore == RESTORE_NOTHING;
+}
+
 static void finish_monitor(vtx_result_t result)
 {
+    if (result == VTX_RESULT_OK && is_untouched_as_wanted())
+    {
+        vtx.is_confirmed = true;
+    }
     if (result != VTX_RESULT_OK && vtx.silent_monitors < SILENT_MONITORS_ALLOWED)
     {
         vtx.silent_monitors++;
@@ -168,12 +210,17 @@ static void finish_job(vtx_result_t result, uint32_t now_ms)
 
 static void send_step(uint32_t now_ms)
 {
-    const vtx_command_t command = vtx_dialogue_command(vtx.step, &vtx.setup);
+    const vtx_setup_t setup = setup_to_send();
+    const vtx_command_t command = vtx_dialogue_command(vtx.step, &setup, vtx.pins.channel);
 
     (void)uart_port_write(UART_PORT_2, (const uint8_t *)command.text, command.length);
     vtx.is_waiting = true;
     vtx.sent_ms = now_ms;
     vtx.tries++;
+    if (!vtx_dialogue_has_answer(vtx.step))
+    {
+        enter_step(vtx.step + 1U, now_ms); /* which reads back whether it worked */
+    }
 }
 
 static void continue_job(uint32_t now_ms)
@@ -208,6 +255,10 @@ static void handle_answer(vtx_answer_t answer, uint32_t now_ms)
     }
     else if (answer == VTX_ANSWER_GOOD)
     {
+        if (vtx.step == VTX_STEP_SET_FREQUENCY)
+        {
+            vtx.tuned_frequency_mhz = setup_to_send().frequency_mhz;
+        }
         enter_step(vtx.step + 1U, now_ms);
         if (vtx.step == VTX_STEP_DONE)
         {
@@ -244,10 +295,25 @@ static void handle_restart(uint32_t now_ms)
     vtx.next_job_ms = vtx.ready_ms;
     vtx.is_answering = true;
     vtx.silent_monitors = 0;
-    vtx.is_transmitting = true; /* it always starts like this */
+    vtx.pins.is_transmitting = true; /* it always starts like this */
+    vtx.tuned_frequency_mhz = VTX_FREQUENCY_UNKNOWN;
     vtx.is_confirmed = false;
     vtx.restore = has_anything_to_restore() ? RESTORE_NOW : RESTORE_NOTHING;
     vtx.restore_attempts = 0;
+}
+
+/* What it says about itself is kept, whatever the job wants. */
+static bool read_state(void)
+{
+    switch (vtx.step)
+    {
+    case VTX_STEP_READ_PINS:
+        return vtx_dialogue_read_pins(vtx.line, &vtx.pins);
+    case VTX_STEP_READ_CHANNEL:
+        return vtx_dialogue_read_channel(vtx.line, &vtx.own_frequency_mhz);
+    default:
+        return false;
+    }
 }
 
 static void handle_line(uint32_t now_ms)
@@ -262,9 +328,8 @@ static void handle_line(uint32_t now_ms)
         return;
     }
 
-    const bool is_state_of_switches =
-        vtx.step == VTX_STEP_READ_SWITCHES && vtx_dialogue_read_switches(vtx.line, &vtx.is_transmitting);
-    const vtx_answer_t answer = vtx.job == JOB_MONITOR && is_state_of_switches
+    const bool is_state = read_state();
+    const vtx_answer_t answer = vtx.job == JOB_MONITOR && is_state
                                     ? VTX_ANSWER_GOOD
                                     : vtx_dialogue_judge(vtx.step, &vtx.setup, vtx.line);
     if (answer != VTX_ANSWER_NONE)
@@ -409,8 +474,10 @@ vtx_status_t vtx_control_status(void)
         .is_busy = vtx.has_queued || vtx.job == JOB_CHANGE || vtx.job == JOB_RESTORE,
         .is_answering = vtx.is_answering,
         .is_confirmed = vtx.is_confirmed,
-        .is_transmitting = vtx.is_transmitting,
+        .is_transmitting = vtx.pins.is_transmitting,
         .setup = vtx.wanted,
+        .frequency_mhz = vtx.tuned_frequency_mhz != VTX_FREQUENCY_UNKNOWN ? vtx.tuned_frequency_mhz
+                                                                          : vtx.own_frequency_mhz,
         .result = vtx.result,
     };
 }

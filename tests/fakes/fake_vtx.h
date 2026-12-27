@@ -21,14 +21,17 @@ typedef struct
     unsigned stored_power_code;  /* waits for the next frequency */
     unsigned active_power_code;
     char unit_type[4];
-    bool is_transmitting;
+    bool is_transmitting; /* its transmit switches */
     unsigned tune_count;
     unsigned command_count;
-    unsigned transmitting_mhz; /* 0 while the output is off */
+    unsigned transmitting_mhz; /* what goggles nearby receive. 0 only while the synthesizer is off */
+    unsigned stored_synthesizer; /* register 6, waits for the next frequency */
+    unsigned active_synthesizer;
 } fake_vtx_t;
 
 extern fake_vtx_t fake_vtx;
 
+#define FAKE_VTX_PIN_CHANNEL 6U
 #define FAKE_VTX_PIN_FREQUENCY 5665U
 
 void fake_vtx_power_on(void);

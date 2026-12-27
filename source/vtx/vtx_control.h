@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define VTX_FREQUENCY_UNKNOWN 0U /* the VTX uses the channel that its own pins select */
+#define VTX_FREQUENCY_UNKNOWN 0U /* in a setup: the VTX uses the channel that its own pins select */
 #define VTX_POWER_UNCHANGED 0U   /* the VTX uses the power it has stored, which is level 3 */
 
 /*
@@ -57,6 +57,7 @@ typedef struct
     bool is_confirmed; /* the VTX has confirmed everything in setup */
     bool is_transmitting; /* the state of its transmit switches when last asked */
     vtx_setup_t setup;
+    uint16_t frequency_mhz; /* on which the VTX is, also when it chose that by itself */
     vtx_result_t result; /* of the last change that was asked for */
 } vtx_status_t;
 

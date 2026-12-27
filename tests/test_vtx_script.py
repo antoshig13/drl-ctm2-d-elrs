@@ -30,11 +30,21 @@ class FakeVtx(ctypes.Structure):
                 ("answers_to_lose", ctypes.c_int), ("frequency_mhz", ctypes.c_uint),
                 ("stored_power_code", ctypes.c_uint), ("active_power_code", ctypes.c_uint),
                 ("unit_type", ctypes.c_char * 4), ("is_transmitting", ctypes.c_bool), ("tune_count", ctypes.c_uint),
-                ("command_count", ctypes.c_uint), ("transmitting_mhz", ctypes.c_uint)]
+                ("command_count", ctypes.c_uint), ("transmitting_mhz", ctypes.c_uint),
+                ("stored_synthesizer", ctypes.c_uint), ("active_synthesizer", ctypes.c_uint)]
 
 
 class Setup(ctypes.Structure):
     _fields_ = [("frequency_mhz", ctypes.c_uint16), ("power_level", ctypes.c_uint8), ("is_on", ctypes.c_bool)]
+
+
+TRANSMITTER_STATUS_REQUEST = bytes([0x2D, 0xEE, 0xEF, 0, 0])
+
+
+def transmitter_status(is_connected):
+    """What sendELRSstatus() of ELRS answers to the radio."""
+    body = bytes([0x2E, 0xEF, 0xEE, 0, 0, 100, 1 if is_connected else 0, 0])
+    return bytes([0xC8, len(body) + 1]) + body + bytes([usb_update.crc8(body)])
 
 
 class Receiver:
@@ -48,6 +58,8 @@ class Receiver:
         self.loss_percent = loss_percent
         self.is_armed = False
         self.is_linked = True
+        self.is_transmitter_there = True
+        self.is_crossfire = True
         self.now_ms = 0
         self.requests = collections.deque()  # (time of arrival, frame)
         self.answers = collections.deque()
@@ -70,6 +82,10 @@ class Receiver:
         self._travel(self.answers, bytes(frame[: frame[1] + 2]), self.ANSWER_MS)
 
     def push(self, frame):
+        if frame[2:7] == TRANSMITTER_STATUS_REQUEST:
+            if self.is_transmitter_there:
+                self.answers.appendleft((self.now_ms, transmitter_status(self.is_linked)))
+            return
         self._travel(self.requests, frame, self.REQUEST_MS)
 
     def pop(self):
@@ -121,6 +137,8 @@ class Radio:
         self.drawn.append(("text", x, y, text, flags))
 
     def _push(self, frame_type, payload):
+        if not self.receiver.is_crossfire:
+            return None
         body = bytes([frame_type]) + bytes(payload[i] for i in range(1, len(payload) + 1))
         self.receiver.push(bytes([0xEE, len(body) + 1]) + body + bytes([usb_update.crc8(body)]))
         return True
@@ -202,9 +220,10 @@ def is_done(radio):
 
 def test_channel_by_touch(library):
     radio = Radio(Receiver(library))
-    assert radio.headline() == "No contact yet"
+    assert radio.headline() == "Reading the VTX"
     radio.wait(6)
-    assert "itself" in radio.headline() and radio.message() == "Ready", radio.texts()
+    assert radio.headline() == "E3  5665 MHz  ON" and radio.message() == "Ready", "its own channel, nothing was sent"
+    assert radio.receiver.vtx.tune_count == 0
     radio.tap("5800")
     assert radio.color_of("5800") == COLORS["YELLOW"], "on its way, not confirmed yet"
     assert radio.wait(20, is_done(radio)), radio.message()
@@ -226,13 +245,36 @@ def test_everything_by_wheel(library):
     radio.wait(6)
     radio.choose("OFF")
     assert radio.wait(20, is_done(radio)), radio.message()
-    assert radio.receiver.vtx.transmitting_mhz == 0 and radio.headline() == "VTX OFF"
+    assert radio.receiver.vtx.transmitting_mhz == 0 and radio.headline() == "R1  5658 MHz  P1  OFF"
     radio.wait(6)
     radio.choose("ON")
     assert radio.wait(20, is_done(radio)), radio.message()
     assert radio.receiver.vtx.transmitting_mhz == 5658
     assert "P4" not in radio.texts(), "the receiver does not allow level 4"
     assert radio.event("EVT_VIRTUAL_EXIT") == 1
+
+
+def test_shows_the_current_frequency_when_opened(library):
+    receiver = Receiver(library)
+    radio = Radio(receiver)
+    radio.wait(6)
+    radio.tap("5800")
+    assert radio.wait(20, is_done(radio)), radio.message()
+
+    radio = Radio(receiver)  # closed and opened again
+    radio.wait(4)
+    assert radio.headline() == "F4  5800 MHz  ON" and radio.color_of("5800") == COLORS["DARKGREEN"], radio.texts()
+    assert receiver.vtx.tune_count == 1, "only read"
+
+
+def test_off_without_a_choice(library):
+    radio = Radio(Receiver(library))
+    radio.wait(6)
+    for button, mhz in (("OFF", 0), ("ON", 5665)):
+        radio.tap(button)
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert radio.receiver.vtx.transmitting_mhz == mhz and radio.headline() == f"E3  5665 MHz  {button}"
+        radio.wait(6)
 
 
 def test_typed_frequency(library):
@@ -307,15 +349,35 @@ def test_never_claims_what_is_not_confirmed(library):
     radio.receiver.vtx.is_connected = False
     radio.tap("5800")
     radio.wait(20, lambda: "not answer" in radio.message())
-    assert "not answer" in radio.message() and radio.headline() == "Not confirmed", radio.headline()
+    assert "not answer" in radio.message() and "not confirmed" in radio.headline(), radio.headline()
     radio.receiver.vtx.is_connected = True
 
     radio.receiver.is_linked = False
     radio.wait(40)
-    assert radio.headline() == "Contact lost" and "No answer" in radio.message()
-    radio.tap("5880")
-    radio.wait(35, lambda: "No answer" in radio.message())
-    assert "No answer" in radio.message()
+    assert radio.headline() == "Contact lost" and "no telemetry" in radio.message(), radio.message()
+
+
+def test_says_where_the_way_ends(library):
+    for missing, text in (("is_crossfire", "Set the radio's module to CRSF"),
+                          ("is_transmitter_there", "transmitter does not answer"),
+                          ("is_linked", "gets no telemetry from the receiver")):
+        receiver = Receiver(library)
+        setattr(receiver, missing, False)
+        if missing != "is_linked":
+            receiver.is_linked = False  # nothing gets through
+        radio = Radio(receiver)
+        radio.wait(6)
+        assert radio.headline() == "Reading the VTX" and text in radio.message(), radio.message()
+        radio.tap("5800")
+        radio.wait(1)
+        assert text in radio.message(), "not just that it is sending"
+
+    receiver = Receiver(library)
+    receiver.push = lambda frame, push=receiver.push: push(frame) if frame[2] == 0x2D else None  # an old receiver
+    radio = Radio(receiver)
+    radio.tap("5800")
+    radio.wait(32)
+    assert "No answer from the receiver" in radio.message(), radio.message()
 
 
 def save_pictures(library, folder):
@@ -336,8 +398,9 @@ def save_pictures(library, folder):
 
 def main():
     random.seed(1)
-    for test in (test_channel_by_touch, test_everything_by_wheel, test_typed_frequency, test_page_buttons,
-                 test_bad_link, test_never_claims_what_is_not_confirmed):
+    for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
+                 test_off_without_a_choice, test_typed_frequency, test_page_buttons,
+                 test_bad_link, test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:

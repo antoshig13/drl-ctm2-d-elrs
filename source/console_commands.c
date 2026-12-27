@@ -47,7 +47,7 @@ static void print_frequency(uint16_t frequency_mhz)
 
     if (frequency_mhz == VTX_FREQUENCY_UNKNOWN)
     {
-        console_print("the channel selected by its pins");
+        console_print("on an unknown channel");
         return;
     }
     console_print_number(frequency_mhz);
@@ -60,7 +60,7 @@ static void print_vtx_status(void)
     const vtx_status_t status = vtx_control_status();
 
     console_print(status.setup.is_on ? "vtx: on, " : "vtx: off, ");
-    print_frequency(status.setup.frequency_mhz);
+    print_frequency(status.frequency_mhz);
     if (status.setup.power_level != VTX_POWER_UNCHANGED)
     {
         console_print(", power ");

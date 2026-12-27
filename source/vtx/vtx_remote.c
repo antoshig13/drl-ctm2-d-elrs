@@ -62,8 +62,8 @@ static void send_status(bool is_armed, void (*reply)(const uint8_t *frame))
         remote.last_set[1],
         (uint8_t)result,
         status_flags(&status, is_armed),
-        (uint8_t)status.setup.frequency_mhz,
-        (uint8_t)(status.setup.frequency_mhz >> 8),
+        (uint8_t)status.frequency_mhz,
+        (uint8_t)(status.frequency_mhz >> 8),
         (uint8_t)(status.setup.power_level | USER_VTX_MAX_POWER_LEVEL << 4),
     };
     uint8_t frame[CRSF_MAX_FRAME_SIZE];

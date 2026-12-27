@@ -81,7 +81,15 @@ $(BUILD)/libelrs_upstream.so: $(UPSTREAM_SOURCES)
 	@mkdir -p $(BUILD)
 	$(CXX) $(UPSTREAM_FLAGS) -shared -fPIC $^ -o $@
 
-emulator: $(BUILD)/libelrs_upstream.so
+# With the router of the transmitter, needs `pip install lupa` too.
+TRANSMITTER_SOURCES := $(UPSTREAM_SOURCES) upstream/elrs_transmitter.cpp $(ELRS_LIB)/tx-crsf/TXOTAConnector.cpp \
+                       $(ELRS_LIB)/CrsfProtocol/CRSFRouter.cpp $(ELRS_LIB)/CrsfProtocol/CRSFConnector.cpp
+
+$(BUILD)/libelrs_transmitter.so: $(TRANSMITTER_SOURCES)
+	@mkdir -p $(BUILD)
+	$(CXX) $(UPSTREAM_FLAGS) -DTARGET_TX -shared -fPIC $^ -o $@
+
+emulator: $(BUILD)/libelrs_upstream.so $(BUILD)/libelrs_transmitter.so
 	python3 emulator/test_boot.py $(FIRMWARE).bin
 	python3 emulator/test_diagnostics.py $(FIRMWARE).bin $(BUILD)/libelrs_upstream.so
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so fly
@@ -89,6 +97,7 @@ emulator: $(BUILD)/libelrs_upstream.so
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so poll
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so reference
 	python3 emulator/test_firmware.py $(FIRMWARE).bin $(FIRMWARE)_ota.bin $(BUILD)/libelrs_upstream.so update
+	python3 emulator/test_script_over_radio.py $(FIRMWARE).bin $(BUILD)/libelrs_transmitter.so
 
 .PHONY: emulator
 

@@ -4,8 +4,8 @@ Version 1.1 adds two things to the working 1.0.6 receiver: it controls DRL's vid
 (VTX), and it talks to the EC on the flight controller board like the original receiver did. The
 radio settings, binding and SBUS are the same as in 1.0.6.
 
-> ⚠️ **1.1.1 has not run on a real board yet.** On the first real board, 1.1.0 left the VTX off. 1.1.1 drives the
-> receiver's VTX off pin (PTC2) like the original firmware, which should fix that. It was tested on an emulated receiver chip with a
+> ⚠️ **1.1.2 has not run on a real board yet.** With 1.1.1, the VTX and its channel changes from the radio work on the
+> real board, but the power levels and off did not. 1.1.2 corrects both. It was tested on an emulated receiver chip with a
 > simulated transmitter, VTX and EC. The commands and frames come from reading the original firmware.
 > Do the [bench test](#first-bench-test) before anything else.
 
@@ -16,7 +16,7 @@ Keep the VTX cool, for example with a fan.
 
 1. **With everything unplugged,** check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11. The firmware assumes them, nobody has measured them.
-2. Flash 1.1.1 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
+2. Flash 1.1.2 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and flash 1.0.6 again.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
@@ -34,13 +34,17 @@ A change is only accepted **while disarmed**, and only from 5645 to 5945 MHz. It
 the VTX has acknowledged every command, reports a lock, and reports its output switches in the right position.
 
 The frequency and the power are saved in the receiver and sent again whenever the VTX restarts, also in flight.
-"Off" is not saved: after the drone was unplugged, the VTX is on again. It always transmits for a few
+"Off" switches off the RF output of the synthesizer and the amplifiers. It is not saved: after the drone was unplugged, the VTX is on again. It always transmits for a few
 seconds on the channel of its own pins before the receiver can reach it.
 
 **From the radio:** copy `tools/edgetx/ctmvtx.lua` to `/SCRIPTS/TOOLS/` on the SD card and start *CTM VTX* from
 the Tools page. It needs a color screen of 480 x 272, like the TX16S, and EdgeTX 2.6 or newer. Yellow is on
 its way, green is confirmed by the VTX. *Telem Ratio* in the ELRS script must not be off. An answer takes a few
 seconds, because telemetry is slow at 100 Hz; a ratio like 1:8 makes it faster.
+
+When it opens, the script asks for the VTX's current frequency and shows it at the top. The VTX has no command that
+reports it, so the receiver answers with the last frequency that the VTX has accepted. If it never got one, the
+receiver reads which channel the VTX's own pins select.
 
 **With a switch:** assign a 6-position switch to channel 12 in the radio's mixer. Its positions are R1, R2, F2,
 F4, R7 and R8. Only moving it changes the channel; its position at power-on, and moves while armed, do nothing.
@@ -56,6 +60,10 @@ channels are outside the licence-free 5725 to 5875 MHz.
 P1 to P3 set the output of the synthesizer chip (ADF4355-3) to -4, -1 and +2 dBm. That is **not** the power at the
 antenna, which has not been measured, so there are no milliwatts here. P3 is what DRL used. P4 (+5 dBm) is locked
 until you raise `USER_VTX_MAX_POWER_LEVEL`; measure the output and the heat first.
+
+Each level is about 3 dB more, and the picture does not change while the signal is strong. To see a difference, keep the
+VTX on one channel and walk away until the picture breaks up. If the amplifier follows in full, P1 breaks up at about half the
+distance of P3. An RF power meter behind an attenuator shows it directly.
 
 ### Why a script of its own
 

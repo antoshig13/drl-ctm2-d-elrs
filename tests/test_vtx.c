@@ -100,6 +100,9 @@ static void test_leaves_the_vtx_alone_without_a_choice(void)
     CHECK_EQUAL(FAKE_VTX_PIN_FREQUENCY, fake_vtx.transmitting_mhz);
     CHECK(vtx_control_status().is_answering);
     CHECK(vtx_control_status().is_transmitting);
+    CHECK_EQUAL(FAKE_VTX_PIN_FREQUENCY, vtx_control_status().frequency_mhz);
+    CHECK_EQUAL(VTX_FREQUENCY_UNKNOWN, vtx_control_status().setup.frequency_mhz); /* which is not to be saved */
+    CHECK(vtx_control_status().is_confirmed);
     CHECK_EQUAL(VTX_RESULT_NO_FREQUENCY, request_power(1));
 }
 
@@ -174,6 +177,43 @@ static void test_off_and_on(void)
     }
     CHECK_EQUAL(5658, fake_vtx.transmitting_mhz);
     CHECK(vtx_control_status().is_confirmed);
+}
+
+static void test_off_without_a_choice(void)
+{
+    vtx_setup_t setup;
+
+    start(VTX_FREQUENCY_UNKNOWN, VTX_POWER_UNCHANGED);
+    run_ms(3000);
+    CHECK_EQUAL(VTX_RESULT_OK, request_on(false));
+    run_ms(5000);
+    CHECK_EQUAL(0, fake_vtx.transmitting_mhz);
+    CHECK(!vtx_control_status().is_transmitting);
+    CHECK(vtx_control_status().is_confirmed);
+    CHECK(vtx_control_take_confirmed_change(&setup));
+    CHECK_EQUAL(VTX_FREQUENCY_UNKNOWN, setup.frequency_mhz);
+
+    CHECK_EQUAL(VTX_RESULT_OK, request_on(true));
+    run_ms(5000);
+    CHECK_EQUAL(FAKE_VTX_PIN_FREQUENCY, fake_vtx.transmitting_mhz);
+    CHECK(vtx_control_status().is_transmitting);
+    CHECK(vtx_control_status().is_confirmed);
+}
+
+/* 1.1.1 could not set a power, but may have saved one while the VTX was off. */
+static void test_power_chosen_while_off(void)
+{
+    start(5800, VTX_POWER_UNCHANGED);
+    run_ms(8000);
+    CHECK_EQUAL(VTX_RESULT_OK, request_on(false));
+    run_ms(5000);
+    CHECK_EQUAL(VTX_RESULT_OK, request_power(1));
+    run_ms(5000);
+    CHECK_EQUAL(VTX_RESULT_OK, request_on(true));
+    run_ms(5000);
+    CHECK(vtx_control_status().is_confirmed);
+    CHECK_EQUAL(5800, fake_vtx.transmitting_mhz);
+    CHECK_EQUAL(0, fake_vtx.active_power_code);
 }
 
 static void test_nothing_changes_while_armed(void)
@@ -417,7 +457,8 @@ static bool type_line(const char *text, const char *expected)
 static void test_console(void)
 {
     start(VTX_FREQUENCY_UNKNOWN, VTX_POWER_UNCHANGED);
-    CHECK(type_line("vtx\r", "selected by its pins"));
+    run_ms(3000);
+    CHECK(type_line("vtx\r", "on, 5665 MHz E3, confirmed"));
     CHECK(type_line("vtx r1\r\n", "5658 MHz R1, confirmed, output on"));
     CHECK_EQUAL(5658, fake_vtx.transmitting_mhz);
     CHECK(type_line("  vtx   5801 \r", "5801 MHz , confirmed"));
@@ -461,6 +502,8 @@ int main(void)
     RUN(test_changes_are_confirmed);
     RUN(test_limits);
     RUN(test_off_and_on);
+    RUN(test_off_without_a_choice);
+    RUN(test_power_chosen_while_off);
     RUN(test_nothing_changes_while_armed);
     RUN(test_a_restarted_vtx_gets_its_setup_again);
     RUN(test_a_restart_during_a_change);
