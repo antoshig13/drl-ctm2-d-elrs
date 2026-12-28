@@ -32,7 +32,7 @@ local BANDS = {
 -- The same limits as in config/user_config.h. The receiver checks them again.
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
-local FOLDER = "/SCRIPTS/RACEDECK/" -- of the pictures
+local FOLDER = "/SCRIPTS/RACEDECK" -- of the pictures. The radio does not open a folder with a / at the end
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
@@ -66,87 +66,109 @@ local HALVES = 6   -- the outer half of each arm has the first, the inner half a
 local DISCO = 7    -- the arms flash, the body sparkles
 local SPARKLE = 10 -- everything sparkles
 
--- The colors that DRL has built into the LED controller, with its red, green and blue, and the
--- pattern. The LED controller also has a brightness for each. Nothing but the names can be changed.
-local COLORS = {
-  [3] = { "Red", { 255, 0, 0 }, { 255, 0, 0 }, SOLID },
-  [4] = { "Red, White Blinking", { 255, 0, 0 }, { 255, 255, 255 }, BLINK },
-  [5] = { "Red Half-Arm", { 255, 0, 0 }, { 18, 0, 0 }, HALVES },
-  [6] = { "White", { 255, 255, 255 }, { 255, 255, 255 }, SOLID },
-  [7] = { "White Half-Arm", { 255, 255, 255 }, { 0, 0, 0 }, HALVES },
-  [8] = { "Maroon", { 73, 1, 3 }, { 73, 1, 3 }, SOLID },
-  [9] = { "Maroon, White Blinking", { 73, 1, 3 }, { 255, 255, 255 }, BLINK },
-  [10] = { "Violet", { 129, 10, 255 }, { 129, 10, 255 }, SOLID },
-  [11] = { "Violet, White Blinking", { 129, 10, 255 }, { 255, 255, 255 }, BLINK },
-  [12] = { "Purple", { 255, 0, 255 }, { 255, 0, 255 }, SOLID },
-  [13] = { "Purple, White Blinking", { 255, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [14] = { "Blue Purple", { 64, 0, 255 }, { 64, 0, 255 }, SOLID },
-  [15] = { "Blue Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [16] = { "Purple Half-Arm", { 255, 0, 255 }, { 4, 0, 8 }, HALVES },
-  [17] = { "Violet, Purple Blinking", { 129, 10, 255 }, { 255, 0, 255 }, BLINK },
-  [18] = { "Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
-  [19] = { "Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [20] = { "Blue", { 0, 51, 255 }, { 0, 51, 255 }, SOLID },
-  [21] = { "Blue, White Blinking", { 0, 51, 255 }, { 255, 255, 255 }, BLINK },
-  [22] = { "Brighter Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
-  [23] = { "Brighter Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [24] = { "Dark Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 }, HALVES },
-  [25] = { "Light Blue", { 0, 220, 241 }, { 0, 220, 241 }, SOLID },
-  [26] = { "Light Blue, White Blinking", { 0, 220, 241 }, { 255, 255, 255 }, BLINK },
-  [27] = { "Teal", { 0, 255, 96 }, { 0, 255, 96 }, SOLID },
-  [28] = { "Teal, White Blinking", { 0, 255, 96 }, { 255, 255, 255 }, BLINK },
-  [29] = { "Green", { 0, 255, 0 }, { 0, 255, 0 }, SOLID },
-  [30] = { "Green, White Blinking", { 0, 255, 0 }, { 255, 255, 255 }, BLINK },
-  [31] = { "Lime Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 }, BLINK },
-  [32] = { "Lime Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 }, HALVES },
-  [33] = { "Lime Green", { 51, 255, 0 }, { 51, 255, 0 }, SOLID },
-  [34] = { "Lime Green/White Half-Arm", { 51, 255, 0 }, { 255, 255, 255 }, HALVES },
-  [35] = { "Yellow", { 255, 129, 0 }, { 255, 129, 0 }, SOLID },
-  [36] = { "Yellow, White Blinking", { 255, 129, 0 }, { 255, 255, 255 }, BLINK },
-  [37] = { "Yellow Half-Arm", { 255, 129, 0 }, { 9, 8, 0 }, HALVES },
-  [38] = { "Amber", { 255, 48, 0 }, { 255, 48, 0 }, SOLID },
-  [39] = { "Amber, White Blinking", { 255, 48, 0 }, { 255, 255, 255 }, BLINK },
-  [40] = { "Amber Half-Arm", { 255, 48, 0 }, { 9, 1, 0 }, HALVES },
-  [41] = { "Orange", { 255, 24, 0 }, { 255, 24, 0 }, SOLID },
-  [42] = { "Orange, White Blinking", { 255, 24, 0 }, { 255, 255, 255 }, BLINK },
-  [43] = { "Salmon", { 255, 7, 0 }, { 255, 7, 0 }, SOLID },
-  [44] = { "Salmon, White Blinking", { 255, 7, 0 }, { 255, 255, 255 }, BLINK },
-  [45] = { "Pink", { 255, 0, 77 }, { 255, 0, 77 }, SOLID },
-  [46] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
-  [47] = { "Pink, White Body", { 255, 0, 77 }, { 255, 255, 255 }, SOLID },
-  [48] = { "Brighter Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
-  [49] = { "Pink Half-Arm", { 255, 0, 77 }, { 0, 0, 0 }, HALVES },
-  [50] = { "Hot Pink", { 239, 8, 255 }, { 239, 8, 255 }, SOLID },
-  [51] = { "Hot Pink, White Blinking", { 239, 8, 255 }, { 255, 255, 255 }, BLINK },
-  [52] = { "Red/White Alternating", { 255, 0, 0 }, { 255, 255, 255 }, SWAP },
-  [53] = { "Blue/Yellow Alternating", { 0, 51, 255 }, { 255, 129, 0 }, SWAP },
-  [54] = { "Red/Blue Half-Arm", { 255, 0, 0 }, { 0, 51, 255 }, HALVES },
-  [55] = { "Red/White X", { 255, 0, 0 }, { 255, 255, 255 }, CROSS },
-  [56] = { "Blue/Yellow X", { 0, 51, 255 }, { 255, 129, 0 }, CROSS },
-  [57] = { "Red/Blue X", { 255, 0, 0 }, { 0, 51, 255 }, CROSS },
-  [58] = { "Purple/Yellow Half-Arm", { 255, 0, 255 }, { 255, 129, 0 }, HALVES },
-  [59] = { "Purple/Yellow X", { 255, 0, 255 }, { 255, 129, 0 }, CROSS },
-  [60] = { "Lime Green/White X", { 51, 255, 0 }, { 255, 255, 255 }, CROSS },
-  [61] = { "Green/Blue X", { 0, 51, 255 }, { 0, 255, 0 }, CROSS },
-  [62] = { "White Disco", { 255, 255, 255 }, { 255, 255, 255 }, DISCO },
-  [63] = { "Green Disco", { 0, 255, 0 }, { 0, 255, 0 }, DISCO },
-  [64] = { "Blue Disco", { 0, 51, 255 }, { 0, 51, 255 }, DISCO },
-  [65] = { "Green/Blue Disco", { 0, 255, 0 }, { 0, 51, 255 }, DISCO },
-  [66] = { "White Starlight", { 255, 255, 255 }, { 255, 255, 255 }, SPARKLE },
-  [68] = { "Red, Dimmed", { 64, 0, 0 }, { 64, 0, 0 }, SOLID },
-  [69] = { "White, Dimmed", { 64, 64, 64 }, { 64, 64, 64 }, SOLID },
-  [70] = { "Purple/White Half-Arm", { 255, 0, 255 }, { 255, 255, 255 }, HALVES },
-  [71] = { "Yellow/Orange Half-Arm", { 255, 129, 0 }, { 255, 24, 0 }, HALVES },
-  [72] = { "Yellow/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 }, HALVES },
-  [73] = { "Light Blue/White Half-Arm", { 0, 220, 241 }, { 255, 255, 255 }, HALVES },
-  [74] = { "Green/Yellow Half-Arm", { 0, 255, 0 }, { 255, 129, 0 }, HALVES },
+-- How the colors look on the screen, chosen to match their names. DRL's own values for the LEDs, behind each,
+-- look different here: red with a little green is amber on an LED, but red on a screen.
+local SHOWN = {
+  RED = rgb(0xD0, 0x00, 0x00),                -- 255, 0, 0
+  DIM_RED = rgb(0x40, 0x00, 0x00),            -- 64, 0, 0
+  MAROON = rgb(0x68, 0x04, 0x18),             -- 73, 1, 3
+  SALMON = rgb(0xD0, 0x48, 0x30),             -- 255, 7, 0
+  ORANGE = rgb(0xD0, 0x58, 0x00),             -- 255, 24, 0
+  AMBER = rgb(0xD0, 0x88, 0x00),              -- 255, 48, 0
+  YELLOW = rgb(0xD0, 0xB8, 0x00),             -- 255, 129, 0
+  LIME = rgb(0x98, 0xF8, 0x00),               -- 51, 255, 0
+  GREEN = rgb(0x00, 0xC8, 0x00),              -- 0, 255, 0
+  TEAL = rgb(0x00, 0xC8, 0x98),               -- 0, 255, 96
+  LIGHT_BLUE = rgb(0x30, 0xD0, 0xFF),         -- 0, 220, 241
+  BLUE = rgb(0x00, 0x68, 0xFF),               -- 0, 51, 255
+  DARK_BLUE = rgb(0x00, 0x00, 0xB0),          -- 0, 0, 255
+  BRIGHTER_DARK_BLUE = rgb(0x00, 0x00, 0xF0), -- 0, 0, 255
+  BLUE_PURPLE = rgb(0x58, 0x00, 0xFF),        -- 64, 0, 255
+  VIOLET = rgb(0x90, 0x30, 0xFF),             -- 129, 10, 255
+  PURPLE = rgb(0xB0, 0x00, 0xC8),             -- 255, 0, 255
+  HOT_PINK = rgb(0xD0, 0x10, 0xB0),           -- 239, 8, 255
+  PINK = rgb(0xD0, 0x58, 0x90),               -- 255, 0, 77
+  BRIGHTER_PINK = rgb(0xD0, 0x78, 0xA8),      -- 255, 0, 77
+  WHITE = WHITE,                              -- 255, 255, 255
+  DIM_WHITE = rgb(0x40, 0x40, 0x40),          -- 64, 64, 64
+  DARK = rgb(0x00, 0x00, 0x00),               -- off, or almost
 }
 
-for _, color in pairs(COLORS) do
-  for part = 2, 3 do
-    color[part] = rgb(color[part][1], color[part][2], color[part][3])
-  end
-end
+-- The colors that DRL has built into the LED controller, and the pattern. The LED controller also has
+-- a brightness for each. Nothing but the names and how they are shown can be changed.
+local COLORS = {
+  [3] = { "Red", SHOWN.RED, SHOWN.RED, SOLID },
+  [4] = { "Red, White Blinking", SHOWN.RED, SHOWN.WHITE, BLINK },
+  [5] = { "Red Half-Arm", SHOWN.RED, SHOWN.DARK, HALVES },
+  [6] = { "White", SHOWN.WHITE, SHOWN.WHITE, SOLID },
+  [7] = { "White Half-Arm", SHOWN.WHITE, SHOWN.DARK, HALVES },
+  [8] = { "Maroon", SHOWN.MAROON, SHOWN.MAROON, SOLID },
+  [9] = { "Maroon, White Blinking", SHOWN.MAROON, SHOWN.WHITE, BLINK },
+  [10] = { "Violet", SHOWN.VIOLET, SHOWN.VIOLET, SOLID },
+  [11] = { "Violet, White Blinking", SHOWN.VIOLET, SHOWN.WHITE, BLINK },
+  [12] = { "Purple", SHOWN.PURPLE, SHOWN.PURPLE, SOLID },
+  [13] = { "Purple, White Blinking", SHOWN.PURPLE, SHOWN.WHITE, BLINK },
+  [14] = { "Blue Purple", SHOWN.BLUE_PURPLE, SHOWN.BLUE_PURPLE, SOLID },
+  [15] = { "Blue Purple, White Blinking", SHOWN.BLUE_PURPLE, SHOWN.WHITE, BLINK },
+  [16] = { "Purple Half-Arm", SHOWN.PURPLE, SHOWN.DARK, HALVES },
+  [17] = { "Violet, Purple Blinking", SHOWN.VIOLET, SHOWN.PURPLE, BLINK },
+  [18] = { "Dark Blue", SHOWN.DARK_BLUE, SHOWN.DARK_BLUE, SOLID },
+  [19] = { "Dark Blue, White Blinking", SHOWN.DARK_BLUE, SHOWN.WHITE, BLINK },
+  [20] = { "Blue", SHOWN.BLUE, SHOWN.BLUE, SOLID },
+  [21] = { "Blue, White Blinking", SHOWN.BLUE, SHOWN.WHITE, BLINK },
+  [22] = { "Brighter Dark Blue", SHOWN.BRIGHTER_DARK_BLUE, SHOWN.BRIGHTER_DARK_BLUE, SOLID },
+  [23] = { "Brighter Dark Blue, White Blinking", SHOWN.BRIGHTER_DARK_BLUE, SHOWN.WHITE, BLINK },
+  [24] = { "Dark Blue Half-Arm", SHOWN.DARK_BLUE, SHOWN.DARK, HALVES },
+  [25] = { "Light Blue", SHOWN.LIGHT_BLUE, SHOWN.LIGHT_BLUE, SOLID },
+  [26] = { "Light Blue, White Blinking", SHOWN.LIGHT_BLUE, SHOWN.WHITE, BLINK },
+  [27] = { "Teal", SHOWN.TEAL, SHOWN.TEAL, SOLID },
+  [28] = { "Teal, White Blinking", SHOWN.TEAL, SHOWN.WHITE, BLINK },
+  [29] = { "Green", SHOWN.GREEN, SHOWN.GREEN, SOLID },
+  [30] = { "Green, White Blinking", SHOWN.GREEN, SHOWN.WHITE, BLINK },
+  [31] = { "Lime Green, White Blinking", SHOWN.LIME, SHOWN.WHITE, BLINK },
+  [32] = { "Lime Green Half-Arm", SHOWN.LIME, SHOWN.DARK, HALVES },
+  [33] = { "Lime Green", SHOWN.LIME, SHOWN.LIME, SOLID },
+  [34] = { "Lime Green/White Half-Arm", SHOWN.LIME, SHOWN.WHITE, HALVES },
+  [35] = { "Yellow", SHOWN.YELLOW, SHOWN.YELLOW, SOLID },
+  [36] = { "Yellow, White Blinking", SHOWN.YELLOW, SHOWN.WHITE, BLINK },
+  [37] = { "Yellow Half-Arm", SHOWN.YELLOW, SHOWN.DARK, HALVES },
+  [38] = { "Amber", SHOWN.AMBER, SHOWN.AMBER, SOLID },
+  [39] = { "Amber, White Blinking", SHOWN.AMBER, SHOWN.WHITE, BLINK },
+  [40] = { "Amber Half-Arm", SHOWN.AMBER, SHOWN.DARK, HALVES },
+  [41] = { "Orange", SHOWN.ORANGE, SHOWN.ORANGE, SOLID },
+  [42] = { "Orange, White Blinking", SHOWN.ORANGE, SHOWN.WHITE, BLINK },
+  [43] = { "Salmon", SHOWN.SALMON, SHOWN.SALMON, SOLID },
+  [44] = { "Salmon, White Blinking", SHOWN.SALMON, SHOWN.WHITE, BLINK },
+  [45] = { "Pink", SHOWN.PINK, SHOWN.PINK, SOLID },
+  [46] = { "Pink, White Blinking", SHOWN.PINK, SHOWN.WHITE, BLINK },
+  [47] = { "Pink, White Body", SHOWN.PINK, SHOWN.WHITE, SOLID },
+  [48] = { "Brighter Pink, White Blinking", SHOWN.BRIGHTER_PINK, SHOWN.WHITE, BLINK },
+  [49] = { "Pink Half-Arm", SHOWN.PINK, SHOWN.DARK, HALVES },
+  [50] = { "Hot Pink", SHOWN.HOT_PINK, SHOWN.HOT_PINK, SOLID },
+  [51] = { "Hot Pink, White Blinking", SHOWN.HOT_PINK, SHOWN.WHITE, BLINK },
+  [52] = { "Red/White Alternating", SHOWN.RED, SHOWN.WHITE, SWAP },
+  [53] = { "Blue/Yellow Alternating", SHOWN.BLUE, SHOWN.YELLOW, SWAP },
+  [54] = { "Red/Blue Half-Arm", SHOWN.RED, SHOWN.BLUE, HALVES },
+  [55] = { "Red/White X", SHOWN.RED, SHOWN.WHITE, CROSS },
+  [56] = { "Blue/Yellow X", SHOWN.BLUE, SHOWN.YELLOW, CROSS },
+  [57] = { "Red/Blue X", SHOWN.RED, SHOWN.BLUE, CROSS },
+  [58] = { "Purple/Yellow Half-Arm", SHOWN.PURPLE, SHOWN.YELLOW, HALVES },
+  [59] = { "Purple/Yellow X", SHOWN.PURPLE, SHOWN.YELLOW, CROSS },
+  [60] = { "Lime Green/White X", SHOWN.LIME, SHOWN.WHITE, CROSS },
+  [61] = { "Green/Blue X", SHOWN.BLUE, SHOWN.GREEN, CROSS },
+  [62] = { "White Disco", SHOWN.WHITE, SHOWN.WHITE, DISCO },
+  [63] = { "Green Disco", SHOWN.GREEN, SHOWN.GREEN, DISCO },
+  [64] = { "Blue Disco", SHOWN.BLUE, SHOWN.BLUE, DISCO },
+  [65] = { "Green/Blue Disco", SHOWN.GREEN, SHOWN.BLUE, DISCO },
+  [66] = { "White Starlight", SHOWN.WHITE, SHOWN.WHITE, SPARKLE },
+  [68] = { "Red, Dimmed", SHOWN.DIM_RED, SHOWN.DIM_RED, SOLID },
+  [69] = { "White, Dimmed", SHOWN.DIM_WHITE, SHOWN.DIM_WHITE, SOLID },
+  [70] = { "Purple/White Half-Arm", SHOWN.PURPLE, SHOWN.WHITE, HALVES },
+  [71] = { "Yellow/Orange Half-Arm", SHOWN.YELLOW, SHOWN.ORANGE, HALVES },
+  [72] = { "Yellow/White Half-Arm", SHOWN.YELLOW, SHOWN.WHITE, HALVES },
+  [73] = { "Light Blue/White Half-Arm", SHOWN.LIGHT_BLUE, SHOWN.WHITE, HALVES },
+  [74] = { "Green/Yellow Half-Arm", SHOWN.GREEN, SHOWN.YELLOW, HALVES },
+}
 
 -- ------------------------------ frames, see vtx_remote.h, ec_remote.h and ec_settings.h
 
@@ -601,10 +623,10 @@ local PICTURE_TYPES = { png = true, jpg = true, jpeg = true, bmp = true }
 
 local function pilotsOf(season)
   local pilots = {}
-  for _, folder in ipairs(namesIn(FOLDER .. season)) do
+  for _, folder in ipairs(namesIn(FOLDER .. "/" .. season)) do
     local color = tonumber(string.match(folder, "^%d+"))
     if COLORS[color or 0] then
-      for _, file in ipairs(namesIn(FOLDER .. season .. "/" .. folder)) do
+      for _, file in ipairs(namesIn(FOLDER .. "/" .. season .. "/" .. folder)) do
         local name, extension = string.match(file, "^(.+)%.(%a+)$")
         if name and PICTURE_TYPES[string.lower(extension)] then
           add(pilots, { name = name, color = color, picture = season .. "/" .. folder .. "/" .. file })
@@ -648,7 +670,7 @@ local function makeLedPage()
   local names = namesIn(FOLDER)
   for i = #names, 1, -1 do -- the newest season first
     local season = names[i]
-    if isFolder(FOLDER .. season) then
+    if isFolder(FOLDER .. "/" .. season) then
       add(ledPage, { w = 154, h = 43, text = season, action = function() openSeason(season) end })
     end
   end
@@ -750,7 +772,7 @@ local hasLoaded -- one picture per run() at most, because the SD card is slow
 local function pictureOf(file)
   if pictures[file] == nil and not hasLoaded then
     hasLoaded = true
-    local picture = Bitmap.open(FOLDER .. file)
+    local picture = Bitmap.open(FOLDER .. "/" .. file)
     pictures[file] = Bitmap.getSize(picture) > 0 and picture
   end
   return pictures[file]
