@@ -107,10 +107,8 @@ flowchart LR
 
 The firmware is **[elrs-rx-mk22-v1.3.0.hex](firmware/elrs-rx-mk22-v1.3.0.hex)**.
 
-> **New in 1.3.0, and so far only tested on a computer:** the new way to switch the video off, the pilots' colors, *LEDs OFF*, and
-> the changed *Brightness*, *Pattern* and *Speed*. Try them on the bench first.
->
-> **Known problem in 1.3.0:** choosing a pilot does not change the LEDs on the real drone. *Next color* does.
+> **Known problem in 1.3.0:** on the real drone, choosing a pilot, *LEDs OFF* and *Brightness* do not change the LEDs yet.
+> *Next color* does.
 
 ### 1. Install pyOCD
 

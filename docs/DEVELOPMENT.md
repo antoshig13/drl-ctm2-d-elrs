@@ -62,7 +62,7 @@ and delete the old file.
 
 | Version | What changed |
 |---|---|
-| 1.3.0 | VTX off stops the synthesizer, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. The brightness is part of the colors, and pattern or speed 0 is refused. On the real drone, choosing a pilot does not change the LEDs yet. The other changes are only tested on a computer so far. Channels, power levels and the link to the radio are as in 1.2.0, which works on the real board. |
+| 1.3.0 | VTX off stops the synthesizer, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. The brightness is part of the colors, and pattern or speed 0 is refused. On the real drone, VTX off works. Choosing a pilot, LEDs off and the brightness do not change the LEDs yet. Channels, power levels and the link to the radio are as in 1.2.0, which works on the real board. |
 
 Only the current version is kept here. Older ones are in the git history.
 
