@@ -1,8 +1,7 @@
 # VTX control and the EC link
 
-Version 1.1 adds two things to the working 1.0.6 receiver: it controls DRL's video transmitter
-(VTX), and it talks to the EC on the flight controller board like the original receiver did. The
-radio settings, binding and SBUS are the same as in 1.0.6.
+Beside being a receiver, this firmware does two things: it controls DRL's video transmitter
+(VTX), and it talks to the EC on the flight controller board like the original receiver did.
 
 How the original parts work is described in [ORIGINAL_SYSTEM.md](ORIGINAL_SYSTEM.md), and the setup in the
 [README](../README.md).
@@ -16,9 +15,9 @@ Keep the VTX cool, for example with a fan.
 
 1. If the VTX never answers, unplug everything and check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11.
-2. Flash 1.1.2 or 1.2.0 as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
+2. Flash the firmware as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
-   **If they don't, stop here and flash 1.0.6 again.**
+   **If they don't, stop here and don't fly.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
    It should not say `no answer`.
 5. Type `vtx R1`. After about 3 seconds it should say `5658 MHz R1, confirmed, output on`, and goggles
@@ -26,7 +25,7 @@ Keep the VTX cool, for example with a fan.
 6. Do the same from the radio with the script below. Then arm without propellers and check that a change
    is refused.
 7. On the EC's USB console type `dan_ping 10`. `PING RESPONSE` means that the Dan link works in both directions.
-8. With 1.2.0: press *Next color* on the LED page. The LEDs should change. Press *Pilot ON*: the EC restarts, and `info` on its
+8. Press *Next color* on the LED page. The LEDs should change. Press *Pilot ON*: the EC restarts, and `info` on its
    USB console should then show `Pilot Mode: 1`. *Pilot OFF* undoes it.
 9. Switch the radio off while armed. SBUS has to stop and the motors with it.
 
@@ -83,7 +82,7 @@ unmodified ELRS transmitter.
 
 ## LEDs and pilot mode
 
-New in 1.2.0. The LEDs belong to an LED controller on the flight controller board, and only the EC talks to it. The
+The LEDs belong to an LED controller on the flight controller board, and only the EC talks to it. The
 receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as typing it on the EC's USB port:
 
 | In the script | On the receiver's console | Line for the EC |

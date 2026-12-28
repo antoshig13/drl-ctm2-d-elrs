@@ -28,7 +28,7 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 - **Video:** choose one of 40 channels of the usual 5.8 GHz bands or type a frequency, set the power, and switch the VTX on or off. From an EdgeTX script, a switch, or the receiver's console.
 - **Current frequency:** the script shows what the VTX is on when you open it.
 - **FC board:** speaks DRL's *Dan* protocol with the second processor there, so status and battery voltage still work.
-- **LEDs and pilot mode:** the same script changes them through the drone's own electronics. New in 1.2.0.
+- **LEDs and pilot mode:** the same script changes them through the drone's own electronics.
 - **Safety:** nothing about the video or the LEDs can be changed while the drone is armed.
 
 ## How the original system works
@@ -105,11 +105,12 @@ flowchart LR
 - **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
-| Firmware | Use it for |
-|---|---|
-| **[elrs-rx-mk22-v1.1.2.hex](firmware/elrs-rx-mk22-v1.1.2.hex)** | everything on this page except the LEDs and the pilot mode |
-| [elrs-rx-mk22-v1.2.0.hex](firmware/elrs-rx-mk22-v1.2.0.hex) | the same with the LEDs and the pilot mode. New, only tested on a computer so far |
-| [elrs-rx-mk22-v1.0.6.hex](firmware/elrs-rx-mk22-v1.0.6.hex) ([release](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/tag/v1.0.6)) | the receiver only, without video control and Dan |
+The firmware is **[elrs-rx-mk22-v1.2.0.hex](firmware/elrs-rx-mk22-v1.2.0.hex)**.
+
+> **Known problems in 1.2.0**, found on the real drone and being fixed:
+> - **OFF** only interrupts the picture for a moment. Unplug the battery if you need the video to be off.
+> - **Speed** on the LED page can switch the LEDs off, and then they take no more changes.
+> - **Brightness** on the LED page does nothing.
 
 ### 1. Install pyOCD
 
@@ -155,15 +156,15 @@ Keep `auto_unlock=false`. Without it, pyOCD **erases** a locked chip to get in. 
 Open a terminal in the unpacked project folder and run this:
 
 ```
-pyocd flash -t k22f firmware/elrs-rx-mk22-v1.1.2.hex
+pyocd flash -t k22f firmware/elrs-rx-mk22-v1.2.0.hex
 ```
 
-For 1.2.0, use its file name instead. If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
+If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
 
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
 ```
-pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.1.2.hex
+pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.2.0.hex
 ```
 
 Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
@@ -237,7 +238,7 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 ## Change the LEDs and the pilot mode
 
-This needs firmware **1.2.0**. In the script, press **LEDs**. Changes are refused while the drone is armed, like all others.
+In the script, press **LEDs**. Changes are refused while the drone is armed, like all others.
 
 <p align="center"><img src="docs/images/led-page.png" alt="The LED page with color, brightness, pattern, speed, next color and pilot mode" width="480"></p>
 
@@ -269,7 +270,7 @@ The drone's EC confirms that it took a command. The LEDs themselves never answer
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
-| *No answer. Does the receiver have firmware 1.2.0?* | The LED page needs 1.2.0. The rest of the script also works with 1.1.2 |
+| *No answer. Does the receiver have firmware 1.2.0?* | Flash the current firmware |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
 | *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#first-put-the-arm-switch-on-channel-5-aux1) |
 | Video changes are accepted while armed | **Don't fly.** The arm switch is [not on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) |
@@ -285,7 +286,7 @@ pyocd commander -t k22f -M attach --script tools/read_diagnostics.py -c receiver
 |---|---|
 | [docs/ORIGINAL_SYSTEM.md](docs/ORIGINAL_SYSTEM.md) | how DRL's receiver, FC board and VTX work: pins, protocols, commands |
 | [docs/VTX_AND_EC.md](docs/VTX_AND_EC.md) | video control, LEDs, pilot mode and the EC link of this firmware, with the bench test |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | build and change the code in MCUXpresso IDE or with `make`, tests, all versions |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | build and change the code in MCUXpresso IDE or with `make`, tests |
 
 To change the channel table, the switch or the limits, edit [`config/vtx_channels.h`](config/vtx_channels.h) and [`config/user_config.h`](config/user_config.h), and the top of the script.
 
@@ -293,10 +294,8 @@ To change the channel table, the switch or the limits, edit [`config/vtx_channel
 
 This firmware is free software under the **GPL-3.0**, like [ExpressLRS](https://github.com/ExpressLRS/ExpressLRS), whose code it follows. It comes without any warranty. If you pass it on, include the licence and the source code. Both are in this repository. `device/` is from NXP (BSD-3-Clause) and `CMSIS/` is from Arm (Apache-2.0). DRL's original firmware is not included.
 
-SHA-256 of the firmware files:
+SHA-256 of the firmware file:
 
 ```
 4a091812bf3a5563f0eb720403061afac5e688ffc8465c65678975d4a5fd5cca  elrs-rx-mk22-v1.2.0.hex
-fd6f9cc6b055feed0dadec3de507a903faecc833caed3d5d65d6975f2ac2d2c8  elrs-rx-mk22-v1.1.2.hex
-f1239fb2894d2a0e23b205170ea5606e823a173ab6cfc51b6592ea5933a5d3c6  elrs-rx-mk22-v1.0.6.hex
 ```

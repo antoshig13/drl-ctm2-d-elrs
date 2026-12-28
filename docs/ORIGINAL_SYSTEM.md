@@ -55,7 +55,7 @@ the video.
 | A6 | PTD2 | VTX dsPIC RB11 | answers | Works, the exact dsPIC pin is from the firmware |
 | C2 | PTC2 | VTX off line, high = off | on or off | Works, the wire has not been followed |
 
-**PTC2 and PTD5 matter.** Our version 1.1.0 left both floating, and the VTX stayed dark on the real drone. Since 1.1.1 PTC2 is
+**PTC2 and PTD5 matter.** An early version of ours left both floating, and the VTX stayed dark on the real drone. Now PTC2 is
 held low and PTD5 high, like DRL does, and the VTX runs.
 
 ## The receiver
@@ -138,7 +138,7 @@ The EC checks the battery, the OSD chip and the camera once, when it starts.
 
 - On USB power alone it reports `VBAT FAULT`, and can report `OSD COM FAIL` and `CAM NO CON`. **Plug in the battery first, then USB.**
 - If the OSD chip has no power, the EC can hang while it starts. Then its console prints nothing. That is what happened
-  with our version 1.1.0, which left the video side off. (The hang was found by running the EC's firmware on a computer.)
+  with an early version of ours, which left the video side off. (The hang was found by running the EC's firmware on a computer.)
 
 ### SBUS and the "65" chip
 
@@ -222,7 +222,7 @@ version 2.12.
 Three things that cost us time:
 
 - **`wr_pwr_lvl_tbl` never answers.** Nearly every other `set_` and `wr_` command says `ACK` or `NAK`. Waiting for an answer here made our
-  1.1.1 report that the VTX was silent. Read the level back with `rd_pwr_lvl_tbl` instead.
+  firmware report that the VTX was silent. Read the level back with `rd_pwr_lvl_tbl` instead.
 - **Clearing the transmit switches is not a real off.** The synthesizer keeps running, and on the real drone a screen nearby still
   showed the picture. This project also clears bit 6 of register 6 (`wr_synth 6 0x35000036`, then `set_freq`). `0x35000076` switches it on again.
 - **No command reports the current frequency.** Whoever tunes the VTX has to remember it.

@@ -55,23 +55,16 @@ or with J-Link Commander: `connect` (device `MK22FN512xxx12`, SWD), then
 The flash configuration field keeps the chip unlocked. If the chip holds old firmware
 that is locked, do a mass erase first (`pyocd erase --chip --target k22f`).
 
-`firmware/` keeps released versions under their own names. After a change, raise the
+`firmware/` holds the current version. After a change, raise the
 number in `config/firmware_version.h`, build, and run `python tools/release.py Debug`
-(or `Release`, or nothing after `make`) to add your build.
+(or `Release`, or nothing after `make`) to add your build,
+and delete the old file.
 
 | Version | What changed |
 |---|---|
-| 1.2.0 | New, only tested on a computer so far. The LEDs and the pilot mode from the radio's script and the debug console, through the EC. The rest is the same as in 1.1.2. |
-| 1.1.2 | Corrects the power levels and off, and the radio's script shows the current frequency when it opens. The receiver no longer waits for an answer to the power command that the VTX never gives, and off also stops the synthesizer. |
-| 1.1.1 | Not kept as a file. **VTX and channel changes from the radio work on the real board**, power and off do not. Drives PTC2 and PTD5 like the original firmware. In 1.1.0 they were floating and the VTX stayed off. |
-| 1.1.0 | Not kept as a file, the VTX stays off on the real board. Controls the VTX, talks to the EC with DRL's Dan protocol, commands on the debug console. See [VTX_AND_EC.md](VTX_AND_EC.md). Going back to 1.0.6 may need a new binding. |
-| 1.0.6 | **Baseline, works on the real board.** Corrects the internal clock with the radio's 32 MHz clock at PTA18, connects faster. |
-| 1.0.5 | Starts 2 seconds faster. Holds the link without the crystal at 25 Hz too. The red light no longer blinks. |
-| 1.0.4 | **Earlier baseline, works on the real board.** SBUS to the flight controller instead of CRSF. Diagnostics of the answers to the radio. |
-| 1.0.3 | No more restart every 2 seconds. Receives packets even if the radio's interrupt pin does not work. |
-| 1.0.2 | Works without the crystal, diagnostics over SWD. Restarts every 2 seconds. |
-| 1.0.1 | LED colors corrected, safe update image. Not kept as a file. Restarts every 2 seconds. |
-| 1.0.0 | First version. Restarts every 2 seconds. |
+| 1.2.0 | Channel changes work on the real board. [Known problems](../README.md#what-you-need) with VTX off, LED speed and brightness. Adds the LEDs and the pilot mode from the radio's script and the debug console, through the EC. |
+
+Only the current version is kept here. Older ones are in the git history.
 
 Never flash a file named `_ota.bin` or `over-the-air-only.bin` over SWD. It is only for updates over the air and
 does not start from address 0.
@@ -79,7 +72,7 @@ does not start from address 0.
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
 probably keeps resetting. This erases everything, the binding included, and flashes again:
 
-    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.0.6.hex
+    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.2.0.hex
 
 It needs the probe's reset wire on nRESET. Without one, connect nRESET to GND by hand and
 remove that wire when the script says so.
