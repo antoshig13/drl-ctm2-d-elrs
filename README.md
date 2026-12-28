@@ -20,6 +20,8 @@ New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed
 - [Set up video control on the radio](#set-up-video-control-on-the-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
 - [Choose your pilot and change the LEDs](#choose-your-pilot-and-change-the-leds)
+  - [Add a season or a pilot](#add-a-season-or-a-pilot)
+  - [Pattern guide](#pattern-guide)
 - [Update the receiver from your radio](#update-the-receiver-from-your-radio)
 - [If something does not work](#if-something-does-not-work)
 - [More documentation](#more-documentation)
@@ -244,21 +246,25 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 ## Choose your pilot and change the LEDs
 
-Press **LEDs**, choose a pilot, and the drone's LEDs get the pilot's color. Changes are refused while the drone is armed, like all others.
+Press **LEDs**, choose a season and a pilot, and the drone's LEDs get the pilot's color. Changes are refused while the drone is armed, like all others.
 
-<p align="center"><img src="docs/images/led-page.png" alt="The LED page with one pilot in the middle, the neighbors beside it, and the buttons on the right" width="480"></p>
+<p align="center">
+<img src="docs/images/led-page.png" alt="The LED page with the seasons on the left and the buttons on the right" width="400">
+<img src="docs/images/pilot-page.png" alt="A season: the drone in the pilot's colors on the left, the pilots on the right" width="400">
+</p>
 
 | To | Do this |
 |---|---|
-| see the next pilot | Swipe left or right, turn the wheel, or tap the one beside it |
-| choose this pilot | Tap the picture, or press the wheel. The frame turns yellow, then green |
-| get to the buttons with the wheel | **PAGE**, and once more to get back to the pilots |
+| choose a season | Tap it, or turn to it with the wheel and press |
+| see a pilot's colors | Tap the pilot, or turn the wheel. The drone on the left shows them |
+| see more pilots | Swipe up or down, or keep turning the wheel |
+| choose this pilot | Tap the pilot again, press the wheel, or press **Set color**. The frame turns yellow, then green |
 | switch the LEDs off or on | Press **LEDs ON** or **LEDs OFF**, which shows the state. They come back with their last color |
 | choose from all colors | **All colors**, see below |
 | set DRL's pilot mode | **Pilot mode ON** or **OFF**. It is saved, and the EC restarts |
 | leave | **Back** or **RTN** |
 
-**All colors** shows the 71 colors that DRL built into the drone, each with its own brightness and pattern. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns).
+**All colors** shows the 71 colors that DRL built into the drone, each with its own brightness and pattern. [The pattern guide](#pattern-guide) shows them all.
 
 <p align="center"><img src="docs/images/color-page.png" alt="A drone from above in the chosen colors, and all 71 colors in a grid" width="480"></p>
 
@@ -268,21 +274,46 @@ The drone keeps the color, or that the LEDs are off, after a power cycle.
 
 The drone's EC confirms that it took a command, but the LEDs themselves never answer. If they did not change, press again.
 
-**Pictures of the pilots** are not included, because they are not ours to publish. Without one, the script shows a card with the name and the
-colors. To add your own, save each as a PNG of **176 x 189 pixels**, named after the pilot in small letters, in the season's folder on the SD card:
+### Add a season or a pilot
+
+You only add folders and pictures on the SD card. The script finds them when it starts:
 
 ```
-/SCRIPTS/RACEDECK/2025/amari.png
+/SCRIPTS/RACEDECK/
+    2026/                                 the season
+        54 Red-Blue Half-Arm (...)/       the LED pattern: its number, then any text
+            AlexFPV.png                   the pilot: the name, and the picture
 ```
 
-**To add a season or change a color,** edit `SEASONS` at the top of `racedeck.lua`. A season is a name and a list of pilots, each with the
-number of a color. The seasons follow each other, and the script starts with the last one:
+1. Copy the folder **`New season`** from `radio-sd-card.zip` of the release to `/SCRIPTS/RACEDECK/`, and rename it to the year. It has a folder for every pattern.
+2. Drop each pilot's picture into the folder of the pattern. The name of the file is the name on the screen.
+3. Start the script. The newest season comes first, and the pilots are in alphabetical order.
 
-```lua
-{ name = "2026",
-  { "Amari", color = 6 },
-},
-```
+To give a pilot another pattern, move the picture to another folder.
+
+- **Only the number of the folder counts.** The text behind it is for you, and says what the LEDs do. A folder without a number from the [pattern guide](#pattern-guide) is left out. Folders without pictures don't matter.
+- **Pictures** are best as PNG with **176 x 189 pixels**. Others are made to fit, but the radio's memory is small: large ones do not open, and the script then shows the colors instead.
+
+The pictures of the pilots are not in this repository. To make the zip yourself, run `python tools/edgetx/make_sd_card.py radio-sd-card.zip`, with your folder of seasons behind it if you have one.
+
+### Pattern guide
+
+Every pattern has a number, a color or two, and one of these movements:
+
+| Movement | What the LEDs do | Numbers |
+|---|---|---|
+| Steady | Everything stays on | 3, 6, 8, 10, 12, 14, 18, 20, 22, 25, 27, 29, 33, 35, 38, 41, 43, 45, 47, 50, 68, 69 |
+| Blinking | The arms stay on, the body blinks | 4, 9, 11, 13, 15, 17, 19, 21, 23, 26, 28, 30, 31, 36, 39, 42, 44, 46, 48, 51 |
+| Half-Arm, one color | The body with the inner arms, and the outer arms, take turns | 5, 7, 16, 24, 32, 37, 40, 49 |
+| Half-Arm, two colors | The body with the inner arms, and the outer arms, swap colors | 34, 54, 58, 70 to 74 |
+| Alternating | The arms and the body swap colors | 52, 53 |
+| X | The body with two arms, and the other two arms, swap colors | 55, 56, 57, 59, 60, 61 |
+| Disco | The arms flash, the body sparkles | 62 to 65 |
+| Starlight | Everything sparkles | 66 |
+
+Two drones side by side are the two steps of the same pattern. These are the pictures of the script, not photos. The guide is in the zip too, as `Pattern guide.png`.
+
+<p align="center"><img src="docs/images/patterns.png" alt="All 71 patterns with their numbers and names, each as a drone from above" width="840"></p>
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
 

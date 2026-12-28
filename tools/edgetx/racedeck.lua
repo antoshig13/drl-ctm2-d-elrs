@@ -3,15 +3,19 @@
 -- ELRS radio link: the channel, the power and the output of its VTX, and the colors of its
 -- LEDs. When it opens, it asks for the VTX's current frequency.
 --
--- The LED page gives the LEDs the color of a pilot or any other built-in color, and has the
+-- The LED page gives the LEDs the color of a pilot of a season or any other built-in color, and has the
 -- pilot mode. All of it goes through the drone's EC, which cannot tell what is set now, so the
 -- receiver remembers the LEDs.
 --
--- Copy this file to /SCRIPTS/TOOLS/ on the SD card, drone.png to /SCRIPTS/RACEDECK/, and pictures of
--- the pilots, if you have them, to /SCRIPTS/RACEDECK/<season>/. Start "DRL Race Deck" from the Tools
--- page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
+-- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and drone.png to /SCRIPTS/RACEDECK/. Start "DRL
+-- Race Deck" from the Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
 --
--- Wheel: move   ENTER: choose   PAGE: next row, or from the pilots to the buttons   RTN: back.
+-- The seasons and the pilots come from the folders on the SD card, nothing here has to change:
+--   /SCRIPTS/RACEDECK/<season>/<number of a color> <any text>/<name of the pilot>.png
+-- such as /SCRIPTS/RACEDECK/2025/54 Red-Blue Half-Arm/AlexFPV.png, best with 176 x 189 pixels. The numbers
+-- are those of COLORS below.
+--
+-- Wheel: move   ENTER: choose   PAGE: next row, or from a list to the buttons   RTN: back.
 -- Touch works too.
 
 -- ---------------------------------------------------------------- what to edit
@@ -28,26 +32,7 @@ local BANDS = {
 -- The same limits as in config/user_config.h. The receiver checks them again.
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
--- The pilots of every season, each with the number of a color from COLORS below. The picture
--- of a pilot is the name in small letters, such as /SCRIPTS/RACEDECK/2025/amari.png, with
--- 176 x 189 pixels. A pilot without one gets a card in the colors.
-local SEASONS = {
-  { name = "2025",
-    { "Halowalker", color = 50 },
-    { "MrChaus", color = 34 },
-    { "Killian", color = 35 },
-    { "Amari", color = 6 },
-    { "Headsup", color = 20 },
-    { "AlexFPV", color = 57 },
-    { "MCKFPV", color = 10 },
-    { "Noical", color = 56 },
-    { "Propsicle", color = 7 },
-    { "Pawelos", color = 41 },
-    { "ChrisM", color = 3 },
-    { "Leviathann", color = 33 },
-  },
-}
-local PICTURES = "/SCRIPTS/RACEDECK/"
+local FOLDER = "/SCRIPTS/RACEDECK/" -- of the pictures
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
@@ -76,13 +61,13 @@ local LED_OFF = rgb(0x1C, 0x1D, 0x22)
 local SOLID = 1    -- the arms have the first, the body the second
 local BLINK = 2    -- the same, and the body blinks
 local SWAP = 4     -- the same, and they swap all the time
-local CROSS = 5    -- two arms have the first, the other two the second, and they swap
-local HALVES = 6   -- one half of each arm has the first, the other the second, and they swap
+local CROSS = 5    -- two arms have the first, the other two and the body the second, and they swap
+local HALVES = 6   -- the outer half of each arm has the first, the inner half and the body the second, and they swap
 local DISCO = 7    -- the arms flash, the body sparkles
 local SPARKLE = 10 -- everything sparkles
 
 -- The colors that DRL has built into the LED controller, with its red, green and blue, and the
--- pattern. The LED controller also has a brightness for each. Nothing here can be changed.
+-- pattern. The LED controller also has a brightness for each. Nothing but the names can be changed.
 local COLORS = {
   [3] = { "Red", { 255, 0, 0 }, { 255, 0, 0 }, SOLID },
   [4] = { "Red, White Blinking", { 255, 0, 0 }, { 255, 255, 255 }, BLINK },
@@ -95,25 +80,25 @@ local COLORS = {
   [11] = { "Violet, White Blinking", { 129, 10, 255 }, { 255, 255, 255 }, BLINK },
   [12] = { "Purple", { 255, 0, 255 }, { 255, 0, 255 }, SOLID },
   [13] = { "Purple, White Blinking", { 255, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [14] = { "Purple", { 64, 0, 255 }, { 64, 0, 255 }, SOLID },
-  [15] = { "Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [14] = { "Blue Purple", { 64, 0, 255 }, { 64, 0, 255 }, SOLID },
+  [15] = { "Blue Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 }, BLINK },
   [16] = { "Purple Half-Arm", { 255, 0, 255 }, { 4, 0, 8 }, HALVES },
   [17] = { "Violet, Purple Blinking", { 129, 10, 255 }, { 255, 0, 255 }, BLINK },
   [18] = { "Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
   [19] = { "Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
   [20] = { "Blue", { 0, 51, 255 }, { 0, 51, 255 }, SOLID },
   [21] = { "Blue, White Blinking", { 0, 51, 255 }, { 255, 255, 255 }, BLINK },
-  [22] = { "Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
-  [23] = { "Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
-  [24] = { "Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 }, HALVES },
+  [22] = { "Brighter Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
+  [23] = { "Brighter Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [24] = { "Dark Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 }, HALVES },
   [25] = { "Light Blue", { 0, 220, 241 }, { 0, 220, 241 }, SOLID },
   [26] = { "Light Blue, White Blinking", { 0, 220, 241 }, { 255, 255, 255 }, BLINK },
   [27] = { "Teal", { 0, 255, 96 }, { 0, 255, 96 }, SOLID },
   [28] = { "Teal, White Blinking", { 0, 255, 96 }, { 255, 255, 255 }, BLINK },
   [29] = { "Green", { 0, 255, 0 }, { 0, 255, 0 }, SOLID },
   [30] = { "Green, White Blinking", { 0, 255, 0 }, { 255, 255, 255 }, BLINK },
-  [31] = { "Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 }, BLINK },
-  [32] = { "Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 }, HALVES },
+  [31] = { "Lime Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 }, BLINK },
+  [32] = { "Lime Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 }, HALVES },
   [33] = { "Lime Green", { 51, 255, 0 }, { 51, 255, 0 }, SOLID },
   [34] = { "Lime Green/White Half-Arm", { 51, 255, 0 }, { 255, 255, 255 }, HALVES },
   [35] = { "Yellow", { 255, 129, 0 }, { 255, 129, 0 }, SOLID },
@@ -129,7 +114,7 @@ local COLORS = {
   [45] = { "Pink", { 255, 0, 77 }, { 255, 0, 77 }, SOLID },
   [46] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
   [47] = { "Pink, White Body", { 255, 0, 77 }, { 255, 255, 255 }, SOLID },
-  [48] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
+  [48] = { "Brighter Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
   [49] = { "Pink Half-Arm", { 255, 0, 77 }, { 0, 0, 0 }, HALVES },
   [50] = { "Hot Pink", { 239, 8, 255 }, { 239, 8, 255 }, SOLID },
   [51] = { "Hot Pink, White Blinking", { 239, 8, 255 }, { 255, 255, 255 }, BLINK },
@@ -141,7 +126,7 @@ local COLORS = {
   [57] = { "Red/Blue X", { 255, 0, 0 }, { 0, 51, 255 }, CROSS },
   [58] = { "Purple/Yellow Half-Arm", { 255, 0, 255 }, { 255, 129, 0 }, HALVES },
   [59] = { "Purple/Yellow X", { 255, 0, 255 }, { 255, 129, 0 }, CROSS },
-  [60] = { "Green/White X", { 51, 255, 0 }, { 255, 255, 255 }, CROSS },
+  [60] = { "Lime Green/White X", { 51, 255, 0 }, { 255, 255, 255 }, CROSS },
   [61] = { "Green/Blue X", { 0, 51, 255 }, { 0, 255, 0 }, CROSS },
   [62] = { "White Disco", { 255, 255, 255 }, { 255, 255, 255 }, DISCO },
   [63] = { "Green Disco", { 0, 255, 0 }, { 0, 255, 0 }, DISCO },
@@ -152,7 +137,7 @@ local COLORS = {
   [69] = { "White, Dimmed", { 64, 64, 64 }, { 64, 64, 64 }, SOLID },
   [70] = { "Purple/White Half-Arm", { 255, 0, 255 }, { 255, 255, 255 }, HALVES },
   [71] = { "Yellow/Orange Half-Arm", { 255, 129, 0 }, { 255, 24, 0 }, HALVES },
-  [72] = { "Orange/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 }, HALVES },
+  [72] = { "Yellow/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 }, HALVES },
   [73] = { "Light Blue/White Half-Arm", { 0, 220, 241 }, { 255, 255, 255 }, HALVES },
   [74] = { "Green/Yellow Half-Arm", { 0, 255, 0 }, { 255, 129, 0 }, HALVES },
 }
@@ -421,9 +406,10 @@ end
 local mainPage = {}
 local keypad = {}
 local ledPage = {}
+local pilotPage = {}
 local colorPage = {}
 local page = mainPage
-local cursor = { [mainPage] = 1, [keypad] = 1, [ledPage] = 1, [colorPage] = 1 }
+local cursor = { [mainPage] = 1, [keypad] = 1, [ledPage] = 1, [pilotPage] = 1, [colorPage] = 1 }
 local typed = ""
 
 local function add(target, button)
@@ -532,56 +518,153 @@ local function currentColor()
   return leds and COLORS[leds.color] and leds.color
 end
 
-local previewed = FIRST_COLOR -- the color of the drone on the color page
+-- The color page and the pilot page have the drone on the left. It shows page.previewed, one of the
+-- buttons with a color.
+local function preview(target, index)
+  cursor[target] = index
+  target.previewed = target[index]
+end
 
-local function openColors()
-  previewed = currentColor() or previewed
-  for i = 1, #colorPage do
-    if colorPage[i].color == previewed then
-      cursor[colorPage] = i
+-- Starts at the color that the LEDs have, or else where it was.
+local function openAtCurrentColor(target)
+  local color = currentColor()
+  for i = 1, #target do
+    if color and target[i].color == color then
+      preview(target, i)
+      break
     end
   end
-  open(colorPage)
+  open(target)
 end
 
--- All pilots in one line, the newest season last. The line is a ring.
-local pilots = {}
-local shownPilot
+local function addPreviewButtons(target, row, previous)
+  add(target, { x = 8, y = 204, w = 136, h = 28, row = row, text = "Set color", isPreviewed = true,
+                action = function() setColor(target.previewed.color) end })
+  add(target, { x = 150, y = 204, w = 80, h = 28, row = row, text = "Back", action = function() open(previous) end })
+end
 
-local function makePilots()
-  for i = 1, #SEASONS do
-    local season = SEASONS[i]
-    shownPilot = #pilots + 1 -- the first one of the newest season
-    for number = 1, #season do
-      local name, color = season[number][1], season[number].color
-      add(pilots, { name = name, color = color, picture = season.name .. "/" .. string.lower(name) .. ".png",
-                    title = string.format("Season %s   %d / %d", season.name, number, #season) })
+-- The first buttons of a page can be a list with more rows than fit, page.list. It has the number of
+-- buttons, columns and visible rows, the place of the first button, and the rows scrolled away.
+local function placeList(target)
+  local list = target.list
+  for i = 1, list.count do
+    local row = math.floor((i - 1) / list.columns)
+    local button = target[i]
+    button.x = list.x + (i - 1) % list.columns * list.columnStep
+    button.y = list.y + (row - list.scrolled) * list.rowStep
+    button.row = row + 1
+    button.isHidden = row < list.scrolled or row >= list.scrolled + list.rows
+  end
+end
+
+local function rowsOf(list)
+  return math.ceil(list.count / list.columns)
+end
+
+local function scroll(target, rows)
+  local list = target.list
+  list.scrolled = math.max(0, math.min(list.scrolled + rows, rowsOf(list) - list.rows))
+  placeList(target)
+end
+
+local function scrollTo(target, index)
+  local list = target.list
+  if list and index <= list.count then
+    local hidden = target[index].row - 1 - list.scrolled
+    if hidden < 0 then
+      scroll(target, hidden)
+    elseif hidden >= list.rows then
+      scroll(target, hidden - list.rows + 1)
     end
   end
 end
 
-local function pilotBeside(step)
-  return (shownPilot - 1 + step) % #pilots + 1
+-- The names in a folder of the SD card in alphabetical order. A folder that is not there is empty.
+local function namesIn(folder)
+  local names = {}
+  for name in dir(folder) do
+    if string.sub(name, 1, 1) ~= "." then -- hidden, macOS leaves some
+      add(names, name)
+    end
+  end
+  table.sort(names, function(a, b) return string.lower(a) < string.lower(b) end)
+  return names
 end
 
-local function turnPilots(step)
-  shownPilot = pilotBeside(step)
-  cursor[ledPage] = 1
+local function isFolder(path)
+  local IS_FOLDER = 0x10
+  local info = fstat(path)
+  return info ~= nil and bit32.band(info.attrib, IS_FOLDER) ~= 0
+end
+
+local PICTURE_TYPES = { png = true, jpg = true, jpeg = true, bmp = true }
+
+local function pilotsOf(season)
+  local pilots = {}
+  for _, folder in ipairs(namesIn(FOLDER .. season)) do
+    local color = tonumber(string.match(folder, "^%d+"))
+    if COLORS[color or 0] then
+      for _, file in ipairs(namesIn(FOLDER .. season .. "/" .. folder)) do
+        local name, extension = string.match(file, "^(.+)%.(%a+)$")
+        if name and PICTURE_TYPES[string.lower(extension)] then
+          add(pilots, { name = name, color = color, picture = season .. "/" .. folder .. "/" .. file })
+        end
+      end
+    end
+  end
+  table.sort(pilots, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+  return pilots
+end
+
+local pictures = {} -- by file: a bitmap, or false when there is none
+
+local function openSeason(season)
+  if pilotPage.season ~= season then
+    pictures = {} -- the radio has room for about 30
+    collectgarbage()
+    local pilots = pilotsOf(season)
+    for i = #pilotPage, 1, -1 do
+      pilotPage[i] = nil
+    end
+    for number, pilot in ipairs(pilots) do
+      add(pilotPage, { w = 71, h = 91, margin = 2, pilot = pilot, number = number, color = pilot.color,
+                       action = function() setColor(pilot.color) end })
+    end
+    pilotPage.season = season
+    pilotPage.list = { count = #pilots, columns = 3, rows = 2, x = 246, y = 38, columnStep = 76, rowStep = 97,
+                       scrolled = 0 }
+    placeList(pilotPage)
+    addPreviewButtons(pilotPage, rowsOf(pilotPage.list) + 1, ledPage)
+    preview(pilotPage, 1)
+    if #pilots == 0 then
+      cursor[pilotPage] = 2 -- "Back"
+    end
+  end
+  openAtCurrentColor(pilotPage)
+  scrollTo(pilotPage, cursor[pilotPage])
 end
 
 local function makeLedPage()
-  add(ledPage, { x = 82, y = 38, w = 176, h = 189, row = 1, isPilot = true,
-                 action = function() setColor(pilots[shownPilot].color) end })
+  local names = namesIn(FOLDER)
+  for i = #names, 1, -1 do -- the newest season first
+    local season = names[i]
+    if isFolder(FOLDER .. season) then
+      add(ledPage, { w = 154, h = 43, text = season, action = function() openSeason(season) end })
+    end
+  end
+  ledPage.list = { count = #ledPage, columns = 2, rows = 4, x = 8, y = 38, columnStep = 160, rowStep = 49,
+                   scrolled = 0 }
+  placeList(ledPage)
   local buttons = {
     { text = "LEDs", switch = "LEDs", action = function() toggle("LEDs") end },
-    { text = "All colors", action = openColors },
+    { text = "All colors", action = function() openAtCurrentColor(colorPage) end },
     { text = "Pilot mode ON", pilotMode = 1, action = function() changeEc(PILOT_MODE, 1) end },
     { text = "Pilot mode OFF", pilotMode = 0, action = function() changeEc(PILOT_MODE, 0) end },
     { text = "Back", action = function() open(mainPage) end },
   }
   for i = 1, #buttons do
     local button = buttons[i]
-    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 39, 130, 33, 2
+    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 39, 130, 33, rowsOf(ledPage.list) + 1
     add(ledPage, button)
   end
 end
@@ -594,13 +677,20 @@ local function makeColorPage()
                        color = color, action = function() setColor(color) end })
     end
   end
-  add(colorPage, { x = 8, y = 204, w = 136, h = 28, row = 9, text = "Set color", isPreviewed = true,
-                   action = function() setColor(previewed) end })
-  add(colorPage, { x = 150, y = 204, w = 80, h = 28, row = 9, text = "Back", action = function() open(ledPage) end })
+  addPreviewButtons(colorPage, 9, ledPage)
+  preview(colorPage, 1)
+end
+
+-- Not there: a power level that the receiver does not allow, and "Set color" in an empty season.
+local function isThere(button)
+  if button.isPreviewed then
+    return page.previewed.color ~= nil
+  end
+  return button.power == nil or button.power <= (status and status.maxPower or 3)
 end
 
 local function isVisible(button)
-  return button.power == nil or button.power <= (status and status.maxPower or 3)
+  return isThere(button) and not button.isHidden
 end
 
 -- --------------------------------------------------------------------- drawing
@@ -624,7 +714,7 @@ local function stateOf(button)
   if button.pilotMode then
     return button.pilotMode == pilotMode and "confirmed" or nil
   end
-  local color = button.isPilot and pilots[shownPilot].color or button.isPreviewed and previewed or button.color
+  local color = button.isPreviewed and page.previewed.color or button.color
   if color then
     if request and request.setting == COLOR then
       return request.value == color and "wanted" or nil
@@ -655,42 +745,35 @@ local function drawSlanted(x, y, w, h, slant, color)
   lcd.drawFilledRectangle(left, y, right - left + 1, h, color)
 end
 
-local pictures = {} -- by file: a bitmap, or false when there is none
-local hasLoaded     -- one picture per run() at most, because the SD card is slow
+local hasLoaded -- one picture per run() at most, because the SD card is slow
 
 local function pictureOf(file)
   if pictures[file] == nil and not hasLoaded then
     hasLoaded = true
-    local picture = Bitmap.open(PICTURES .. file)
+    local picture = Bitmap.open(FOLDER .. file)
     pictures[file] = Bitmap.getSize(picture) > 0 and picture
   end
   return pictures[file]
 end
 
-local function drawPilot(pilot, x, y, w, h, percent)
-  local picture = pictureOf(pilot.picture)
-  if picture then
-    lcd.drawBitmap(picture, x, y, percent)
-    return
+-- The picture in its size or smaller, and the name below it. Without a picture, the colors.
+local function drawPilot(button, frame)
+  local x, y, w, h = button.x, button.y, button.w, 76
+  if frame then
+    lcd.drawFilledRectangle(x - 2, y - 2, w + 4, button.h + 4, frame)
   end
-  local stripe = math.floor(h / 4)
-  lcd.drawFilledRectangle(x, y, w, h, BUTTON)
-  lcd.drawFilledRectangle(x, y, w, stripe, COLORS[pilot.color][2])
-  lcd.drawFilledRectangle(x, y + h - stripe, w, stripe, COLORS[pilot.color][3])
-  lcd.drawText(x + math.floor(w / 2), y + math.floor(h / 2) - 10, pilot.name,
-               CENTER + (percent < 100 and SMLSIZE or 0) + WHITE)
-end
-
--- The chosen pilot with a frame, and the ones beside it.
-local function drawPilots(card, frame, isSelected)
-  local LEFT, RIGHT_SIDE, Y, W, H, PERCENT = 5, 265, 60, 70, 75, 40
-  local arrow = isSelected and WHITE or STRIPE
-  lcd.drawFilledRectangle(card.x - 4, card.y - 4, card.w + 8, card.h + 8, frame or arrow)
-  drawPilot(pilots[shownPilot], card.x, card.y, card.w, card.h, 100)
-  drawPilot(pilots[pilotBeside(-1)], LEFT, Y, W, H, PERCENT)
-  drawPilot(pilots[pilotBeside(1)], RIGHT_SIDE, Y, W, H, PERCENT)
-  lcd.drawFilledTriangle(28, 168, 52, 154, 52, 182, arrow)
-  lcd.drawFilledTriangle(312, 168, 288, 154, 288, 182, arrow)
+  lcd.drawFilledRectangle(x, y, w, button.h, BUTTON)
+  local picture = pictureOf(button.pilot.picture)
+  if picture then
+    local width, height = Bitmap.getSize(picture)
+    local percent = math.min(100, math.floor(100 * w / width), math.floor(100 * h / height))
+    lcd.drawBitmap(picture, x + math.floor((w - width * percent / 100) / 2),
+                   y + math.floor((h - height * percent / 100) / 2), percent)
+  else
+    lcd.drawFilledRectangle(x, y, w, 38, COLORS[button.color][2])
+    lcd.drawFilledRectangle(x, y + 38, w, 38, COLORS[button.color][3])
+  end
+  lcd.drawText(x + math.floor(w / 2), y + h, button.pilot.name, CENTER + SMLSIZE + WHITE)
 end
 
 -- Four corners in a circle, as they come from the drawing below.
@@ -705,14 +788,23 @@ local function drawLeds(x, y, right, down, x1, y1, x2, y2, color)
            x + right * (x2 - 3), y + down * (y2 + 4), x + right * (x1 - 3), y + down * (y1 + 4), color)
 end
 
--- Colors of the inner and the outer half of an arm (1 to 4) at a step of the pattern.
-local function armColors(color, arm, step)
-  local first, second, pattern = color[2], color[3], color[4]
+local DARK = { "Dark", LED_OFF, LED_OFF, SOLID }
+
+-- The two colors at a step of the pattern.
+local function colorsAt(color, step)
+  local pattern = color[4]
   if (pattern == SWAP or pattern == CROSS or pattern == HALVES) and step % 2 == 1 then
-    first, second = second, first
+    return color[3], color[2]
   end
+  return color[2], color[3]
+end
+
+-- Colors of the inner and the outer half of an arm (1 to 4).
+local function armColors(color, arm, step)
+  local first, second = colorsAt(color, step)
+  local pattern = color[4]
   if pattern == HALVES then
-    return first, second
+    return second, first
   elseif pattern == CROSS and (arm == 2 or arm == 3) then
     return second, second
   elseif pattern == DISCO and step % 2 == 1 then
@@ -725,14 +817,13 @@ end
 
 -- Color of a piece of the body (1 to 5).
 local function bodyColor(color, piece, step)
+  local _, second = colorsAt(color, step)
   local pattern = color[4]
-  if pattern == SWAP and step % 2 == 1 then
-    return color[2]
-  elseif (pattern == BLINK and step % 2 == 1)
+  if (pattern == BLINK and step % 2 == 1)
       or ((pattern == DISCO or pattern == SPARKLE) and (piece * 2 + step) % 3 == 0) then
     return LED_OFF
   end
-  return color[3]
+  return second
 end
 
 -- The drone from above, its nose up: plain areas of color, and over them a picture with holes for
@@ -767,8 +858,8 @@ end
 local function drawButton(button, isSelected)
   local state = stateOf(button)
   local background = state == "confirmed" and CONFIRMED_COLOR or state == "wanted" and WANTED
-  if button.isPilot then
-    drawPilots(button, background, isSelected)
+  if button.pilot then
+    drawPilot(button, background or isSelected and WHITE)
     return
   elseif button.color then
     drawColor(button, background or isSelected and WHITE)
@@ -804,7 +895,9 @@ end
 
 local function headline()
   if page == ledPage then
-    return pilots[shownPilot].title
+    return "Seasons and LEDs"
+  elseif page == pilotPage then
+    return string.format("Season %s   %d / %d", page.season, page.previewed.number or 0, page.list.count)
   elseif page == colorPage then
     return "All colors"
   elseif status == nil then
@@ -832,12 +925,16 @@ local function footer()
     return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
   elseif isOutdated() or has(ARMED) then
     return describeState()
-  elseif page == ledPage and cursor[page] == 1 then
-    return pilots[shownPilot].name .. ": " .. COLORS[pilots[shownPilot].color][1] .. ".  Tap or ENTER to choose"
+  elseif page == ledPage and page.list.count == 0 then
+    return "No seasons in " .. FOLDER
+  elseif page == pilotPage and page.list.count == 0 then
+    return "No pictures in " .. page.season .. "/<color>/"
+  elseif page == pilotPage then
+    return page.previewed.pilot.name .. ": " .. COLORS[page.previewed.color][1] .. ".  Tap again or ENTER"
   elseif page == ledPage and currentColor() then
     return "Color of the LEDs: " .. COLORS[currentColor()][1]
   elseif page == colorPage then
-    return COLORS[previewed][1] .. ".  Tap again or ENTER to set it"
+    return COLORS[page.previewed.color][1] .. ".  Tap again or ENTER to set it"
   elseif request then
     return "Sending"
   end
@@ -862,10 +959,21 @@ local function drawBackground()
   lcd.drawFilledTriangle(top - 16, 0, bottom - 16, 237, bottom, 237, STRIPE)
   drawRedSide(0, 31, DARK_RED)
   drawRedSide(32, 237, RED)
-  if page == colorPage then
+  if page.previewed then
     lcd.drawFilledRectangle(0, 32, LCD_W, 206, BACKGROUND)
   end
   lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
+end
+
+-- Beside a list that does not fit, the part of it that shows.
+local function drawScrollBar(list)
+  local rows = rowsOf(list)
+  if rows > list.rows then
+    local x, h = list.x + list.columns * list.columnStep, list.rows * list.rowStep - 4
+    lcd.drawFilledRectangle(x, list.y, 4, h, BUTTON)
+    lcd.drawFilledRectangle(x, list.y + math.floor(h * list.scrolled / rows), 4, math.floor(h * list.rows / rows),
+                            WHITE)
+  end
 end
 
 -- ------------------------------------------------------------------ the pages
@@ -879,8 +987,8 @@ local function draw()
     for row = 1, #BANDS do
       lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], BOLD + WHITE)
     end
-  elseif page == colorPage then
-    drawDrone(119, 117, COLORS[previewed])
+  elseif page.previewed then
+    drawDrone(119, 117, COLORS[page.previewed.color] or DARK)
   elseif page == keypad then
     lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
     lcd.drawText(30, 110, "MHz", WHITE)
@@ -890,6 +998,9 @@ local function draw()
       drawButton(page[i], i == cursor[page])
     end
   end
+  if page.list then
+    drawScrollBar(page.list)
+  end
   lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
   lcd.drawText(30, 244, footer(), WHITE)
 end
@@ -897,20 +1008,18 @@ end
 -- ----------------------------------------------------------------------- input
 
 local function select(index)
+  if page[index].color then
+    preview(page, index)
+  end
   cursor[page] = index
-  previewed = page[index].color or previewed
+  scrollTo(page, index)
 end
 
--- On the LED page the wheel stays with the pilots or with the buttons, PAGE changes between them.
 local function move(direction)
   local index = cursor[page]
-  if page[index].isPilot then
-    turnPilots(direction)
-    return
-  end
   repeat
     index = (index - 1 + direction) % #page + 1
-  until isVisible(page[index]) and not page[index].isPilot
+  until isThere(page[index])
   select(index)
 end
 
@@ -919,7 +1028,7 @@ local function moveRow(direction)
   local rows = page[#page].row
   local row = (page[cursor[page]].row - 1 + direction) % rows + 1
   for i = 1, #page do
-    if page[i].row == row then
+    if page[i].row == row and isThere(page[i]) then
       select(i)
       return
     end
@@ -931,23 +1040,20 @@ local function press(index)
   page[index].action()
 end
 
--- The first tap on a color only shows it.
+-- The first tap on a color or a pilot only shows it.
 local function touched(x, y)
   for i = 1, #page do
     local b = page[i]
     local margin = b.margin or 0
     if isVisible(b) and x >= b.x - margin and x < b.x + b.w + margin
         and y >= b.y - margin and y < b.y + b.h + margin then
-      if b.color and b.color ~= previewed then
+      if b.color and b ~= page.previewed then
         select(i)
       else
         press(i)
       end
       return
     end
-  end
-  if page == ledPage and x < 340 then -- beside the pilot
-    turnPilots(x < page[1].x and -1 or 1)
   end
 end
 
@@ -961,7 +1067,7 @@ local function handleEvent(event, touchState)
     if page == mainPage then
       return true
     end
-    open(page == colorPage and ledPage or mainPage)
+    open(page.previewed and ledPage or mainPage)
   elseif event == EVT_VIRTUAL_NEXT then
     move(1)
   elseif event == EVT_VIRTUAL_PREV then
@@ -974,11 +1080,11 @@ local function handleEvent(event, touchState)
     press(cursor[page])
   elseif event == EVT_TOUCH_TAP and touchState then
     touched(touchState.x, touchState.y)
-  elseif event == EVT_TOUCH_SLIDE and touchState and page == ledPage then
-    if touchState.swipeLeft then
-      turnPilots(1)
-    elseif touchState.swipeRight then
-      turnPilots(-1)
+  elseif event == EVT_TOUCH_SLIDE and touchState and page.list then
+    if touchState.swipeUp then
+      scroll(page, page.list.rows)
+    elseif touchState.swipeDown then
+      scroll(page, -page.list.rows)
     end
   end
   return false
@@ -989,7 +1095,6 @@ local function init()
   requestNumber = getTime() % 255 + 1 -- not where the last run started
   makeMainPage()
   makeKeypad()
-  makePilots()
   makeLedPage()
   makeColorPage()
 end
