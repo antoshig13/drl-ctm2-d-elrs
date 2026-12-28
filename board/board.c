@@ -39,6 +39,11 @@ void board_set_led(board_led_t led, bool is_on)
     pin_write(led_pin(led), led_pin_level(is_on));
 }
 
+void board_cut_vtx_power(bool is_cut)
+{
+    pin_write(PIN_VTX_OFF, is_cut);
+}
+
 void board_restart(void)
 {
     NVIC_SystemReset();

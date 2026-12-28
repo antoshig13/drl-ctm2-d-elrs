@@ -23,6 +23,7 @@
 #define SILENT_MONITORS_ALLOWED 2U
 
 #define TIME_TO_RESTART_MS 1000U
+#define TIME_TO_POWER_UP_MS 3000U /* when its greeting gets lost */
 #define MAX_RESTORE_ATTEMPTS 3U
 
 _Static_assert(USER_VTX_MAX_POWER_LEVEL <= VTX_HIGHEST_POWER_LEVEL, "the VTX has four power levels");
@@ -64,7 +65,8 @@ typedef struct
     bool is_answering;
     uint8_t silent_monitors;
     bool is_confirmed;
-    vtx_pins_t pins;
+    vtx_facts_t facts;
+    bool is_power_cut;
     uint16_t own_frequency_mhz;   /* of the channel that its pins select, once it was read */
     uint16_t tuned_frequency_mhz; /* the last one that it took from here since it started */
     vtx_result_t result;
@@ -211,7 +213,7 @@ static void finish_job(vtx_result_t result, uint32_t now_ms)
 static void send_step(uint32_t now_ms)
 {
     const vtx_setup_t setup = setup_to_send();
-    const vtx_command_t command = vtx_dialogue_command(vtx.step, &setup, vtx.pins.channel);
+    const vtx_command_t command = vtx_dialogue_command(vtx.step, &setup, &vtx.facts);
 
     (void)uart_port_write(UART_PORT_2, (const uint8_t *)command.text, command.length);
     vtx.is_waiting = true;
@@ -295,7 +297,7 @@ static void handle_restart(uint32_t now_ms)
     vtx.next_job_ms = vtx.ready_ms;
     vtx.is_answering = true;
     vtx.silent_monitors = 0;
-    vtx.pins.is_transmitting = true; /* it always starts like this */
+    vtx.facts.pins.is_transmitting = true; /* it always starts like this */
     vtx.tuned_frequency_mhz = VTX_FREQUENCY_UNKNOWN;
     vtx.is_confirmed = false;
     vtx.restore = has_anything_to_restore() ? RESTORE_NOW : RESTORE_NOTHING;
@@ -308,7 +310,9 @@ static bool read_state(void)
     switch (vtx.step)
     {
     case VTX_STEP_READ_PINS:
-        return vtx_dialogue_read_pins(vtx.line, &vtx.pins);
+        return vtx_dialogue_read_pins(vtx.line, &vtx.facts.pins);
+    case VTX_STEP_LEARN_SYNTHESIZER:
+        return vtx_dialogue_read_synthesizer(vtx.line, &vtx.facts.synthesizer_control);
     case VTX_STEP_READ_CHANNEL:
         return vtx_dialogue_read_channel(vtx.line, &vtx.own_frequency_mhz);
     default:
@@ -331,7 +335,7 @@ static void handle_line(uint32_t now_ms)
     const bool is_state = read_state();
     const vtx_answer_t answer = vtx.job == JOB_MONITOR && is_state
                                     ? VTX_ANSWER_GOOD
-                                    : vtx_dialogue_judge(vtx.step, &vtx.setup, vtx.line);
+                                    : vtx_dialogue_judge(vtx.step, &vtx.setup, &vtx.facts, vtx.line);
     if (answer != VTX_ANSWER_NONE)
     {
         handle_answer(answer, now_ms);
@@ -412,6 +416,14 @@ static vtx_result_t check_change(const vtx_change_t *change, const vtx_setup_t *
     {
         return VTX_RESULT_ARMED;
     }
+    if (change->cuts_power)
+    {
+        return VTX_RESULT_OK;
+    }
+    if (vtx.is_power_cut && !setup->is_on)
+    {
+        return VTX_RESULT_POWER_CUT;
+    }
     if (change->has_frequency &&
         (setup->frequency_mhz < USER_VTX_MIN_MHZ || setup->frequency_mhz > USER_VTX_MAX_MHZ))
     {
@@ -426,6 +438,18 @@ static vtx_result_t check_change(const vtx_change_t *change, const vtx_setup_t *
         return VTX_RESULT_NO_FREQUENCY;
     }
     return VTX_RESULT_OK;
+}
+
+static void cut_power(void)
+{
+    vtx.is_power_cut = true;
+    vtx.job = JOB_NONE;
+    vtx.has_queued = false;
+    vtx.wanted.is_on = false;
+    vtx.restore = RESTORE_NOTHING;
+    vtx.is_answering = false;
+    vtx.is_confirmed = false;
+    vtx.facts.pins.is_transmitting = false;
 }
 
 vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
@@ -446,8 +470,13 @@ vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
     }
 
     const vtx_result_t result = check_change(change, &setup, is_armed);
-    if (result == VTX_RESULT_OK)
+    if (result == VTX_RESULT_OK && change->cuts_power)
     {
+        cut_power();
+    }
+    else if (result == VTX_RESULT_OK)
+    {
+        vtx.is_power_cut = false; /* everything else is refused before */
         vtx.has_queued = true;
         vtx.queued = setup;
     }
@@ -457,6 +486,12 @@ vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
 
 void vtx_control_poll(bool is_armed, uint32_t now_ms)
 {
+    if (vtx.is_power_cut)
+    {
+        vtx.ready_ms = now_ms + TIME_TO_POWER_UP_MS; /* from the moment it gets its power back */
+        vtx.next_job_ms = vtx.ready_ms;
+        return;
+    }
     receive(now_ms);
     if (vtx.job == JOB_NONE)
     {
@@ -474,7 +509,8 @@ vtx_status_t vtx_control_status(void)
         .is_busy = vtx.has_queued || vtx.job == JOB_CHANGE || vtx.job == JOB_RESTORE,
         .is_answering = vtx.is_answering,
         .is_confirmed = vtx.is_confirmed,
-        .is_transmitting = vtx.pins.is_transmitting,
+        .is_transmitting = vtx.facts.pins.is_transmitting,
+        .is_power_cut = vtx.is_power_cut,
         .setup = vtx.wanted,
         .frequency_mhz = vtx.tuned_frequency_mhz != VTX_FREQUENCY_UNKNOWN ? vtx.tuned_frequency_mhz
                                                                           : vtx.own_frequency_mhz,

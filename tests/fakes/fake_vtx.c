@@ -4,11 +4,13 @@
 #include <string.h>
 
 #include "fakes/fake_uart_port.h"
+#include "vtx/vtx_control.h"
 
 #define LOCK_CHECK_PERIOD_MS 1000U
 #define SWITCHES 0xC000U
 #define SYNTHESIZER_REGISTER 0x35000076U
-#define SYNTHESIZER_OUTPUT 0x40U
+#define CONTROL_REGISTER 0x2A270184U
+#define CONTROL_STOP 0x40U
 
 fake_vtx_t fake_vtx;
 
@@ -26,13 +28,13 @@ static void answer(const char *text)
     fake_uart_receive(UART_PORT_2, text, strlen(text));
 }
 
-/* The switches only cut the amplifiers. The synthesizer alone is still enough for a picture nearby. */
+/* On the real drone neither the switches nor the output of the synthesizer were enough to lose the picture. */
 static void set_output(bool is_on)
 {
-    const bool is_synthesizer_on = (fake_vtx.active_synthesizer & SYNTHESIZER_OUTPUT) != 0U;
+    const bool is_running = (fake_vtx.active_control & CONTROL_STOP) == 0U;
 
     fake_vtx.is_transmitting = is_on;
-    fake_vtx.transmitting_mhz = is_synthesizer_on ? fake_vtx.frequency_mhz : 0U;
+    fake_vtx.transmitting_mhz = is_running ? fake_vtx.frequency_mhz : 0U;
 }
 
 static bool is_output_allowed(void)
@@ -47,7 +49,8 @@ void fake_vtx_power_on(void)
     fake_vtx = (fake_vtx_t){.is_connected = true, .frequency_mhz = FAKE_VTX_PIN_FREQUENCY, .stored_power_code = 2,
                             .active_power_code = 2, .unit_type = "vTX",
                             .stored_synthesizer = SYNTHESIZER_REGISTER,
-                            .active_synthesizer = SYNTHESIZER_REGISTER};
+                            .active_synthesizer = SYNTHESIZER_REGISTER,
+                            .stored_control = CONTROL_REGISTER, .active_control = CONTROL_REGISTER};
     line_length = 0;
     set_output(true);
     answer(text);
@@ -62,6 +65,7 @@ static void tune(unsigned frequency_mhz)
         fake_vtx.frequency_mhz = frequency_mhz;
         fake_vtx.active_power_code = fake_vtx.stored_power_code;
         fake_vtx.active_synthesizer = fake_vtx.stored_synthesizer;
+        fake_vtx.active_control = fake_vtx.stored_control;
     }
     set_output(is_output_allowed());
     answer(fake_vtx.refuses_frequencies ? "NAK\n" : "ACK\n");
@@ -96,6 +100,16 @@ static void run_command(void)
         fake_vtx.stored_synthesizer = a;
         answer("ACK\n");
     }
+    else if (sscanf(line, "wr_synth 4 %x", &a) == 1)
+    {
+        fake_vtx.stored_control = a;
+        answer("ACK\n");
+    }
+    else if (strcmp(line, "rd_synth 4") == 0)
+    {
+        snprintf(text, sizeof(text), "0x%08X\n", fake_vtx.stored_control);
+        answer(text);
+    }
     else if (strcmp(line, "rd_synth 6") == 0)
     {
         snprintf(text, sizeof(text), "0x%08X\n", fake_vtx.stored_synthesizer);
@@ -127,12 +141,18 @@ static void run_command(void)
     }
     else if (strcmp(line, "rd_ld") == 0)
     {
-        answer(fake_vtx.never_locks ? "0\n" : "2\n");
+        answer(fake_vtx.never_locks || (fake_vtx.active_control & CONTROL_STOP) != 0U ? "0\n" : "2\n");
     }
     else
     {
         answer("\r\nUnknown command.\r\n");
     }
+}
+
+/* For the tests in Python: what the receiver does with the VTX's off line. */
+bool is_vtx_power_cut(void)
+{
+    return vtx_control_status().is_power_cut;
 }
 
 void fake_vtx_run(uint32_t now_ms)
@@ -159,7 +179,7 @@ void fake_vtx_run(uint32_t now_ms)
     if (now_ms - last_check_ms >= LOCK_CHECK_PERIOD_MS)
     {
         last_check_ms = now_ms;
-        if (fake_vtx.never_locks)
+        if (fake_vtx.never_locks || (fake_vtx.active_control & CONTROL_STOP) != 0U)
         {
             set_output(false);
         }

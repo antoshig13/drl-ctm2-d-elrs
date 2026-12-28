@@ -216,6 +216,7 @@ version 2.12.
 | `rd_ut`, `wr_ut <type>` | unit type. The VTX sets its transmit switches by itself only while this is exactly `vTX` |
 | `rd_pwr_lvl_tbl 2`, `wr_pwr_lvl_tbl 2 3900 6100 <0 to 3>` | output level of the synthesizer for 3900 to 6100 MHz |
 | `rd_synth 6`, `wr_synth 6 <hex>` | register 6 of the synthesizer. Bit 6 is its RF output |
+| `rd_synth 4`, `wr_synth 4 <hex>` | register 4. Bit 6 is its power-down. The other bits differ between boards, so read it first |
 | `rd_temp` | temperature |
 | `update_flash` | stores **all** current settings for good. Our firmware never sends it |
 
@@ -224,7 +225,8 @@ Three things that cost us time:
 - **`wr_pwr_lvl_tbl` never answers.** Nearly every other `set_` and `wr_` command says `ACK` or `NAK`. Waiting for an answer here made our
   firmware report that the VTX was silent. Read the level back with `rd_pwr_lvl_tbl` instead.
 - **Clearing the transmit switches is not a real off.** The synthesizer keeps running, and on the real drone a screen nearby still
-  showed the picture. This project also clears bit 6 of register 6 (`wr_synth 6 0x35000036`, then `set_freq`). `0x35000076` switches it on again.
+  showed the picture. Clearing bit 6 of register 6 as well (`wr_synth 6 0x35000036`, then `set_freq`) was not enough either: snow
+  for a moment, then the picture was back. This project now also sets the power-down bit in register 4, which stops the synthesizer.
 - **No command reports the current frequency.** Whoever tunes the VTX has to remember it.
 
 ### Output power
@@ -235,6 +237,7 @@ amplifiers behind it and has not been measured.
 ## Still open
 
 - Which leg of the VTX does PTC2 reach, and does it also power the OSD?
+- What does the LED controller do with each pattern number, and why did pattern 0 make it stop?
 - What do PTB19, PTC5 and PTE3 of the receiver drive?
 - Which part exactly is the "65" chip?
 - What does each of the VTX's two transmit switches, RB14 and RB15, control?

@@ -9,8 +9,8 @@
 #include "vtx/vtx_channels.h"
 #include "vtx/vtx_control.h"
 
-#define LINE_CAPACITY 32U
-#define MAX_WORDS 6U
+#define LINE_CAPACITY 40U
+#define MAX_WORDS 9U
 
 static struct
 {
@@ -38,6 +38,8 @@ static const char *vtx_result_text(vtx_result_t result)
         return "the VTX refused it";
     case VTX_RESULT_NO_FREQUENCY:
         return "choose a frequency first";
+    case VTX_RESULT_POWER_CUT:
+        return "refused, vtx on first";
     default:
         return "the VTX accepted it but did not confirm it";
     }
@@ -78,6 +80,11 @@ static void print_vtx_status(void)
 {
     const vtx_status_t status = vtx_control_status();
 
+    if (status.is_power_cut)
+    {
+        console_print("vtx: power cut\r\n");
+        return;
+    }
     console_print(status.setup.is_on ? "vtx: on, " : "vtx: off, ");
     print_frequency(status.frequency_mhz);
     if (status.setup.power_level != VTX_POWER_UNCHANGED)
@@ -144,10 +151,12 @@ static void print_help(void)
                   "vtx 5800         choose a frequency in MHz\r\n"
                   "vtx power 3      1 is the lowest\r\n"
                   "vtx on, vtx off\r\n"
+                  "vtx cut          cuts its power, until vtx on\r\n"
                   "led next         next color\r\n"
                   "led color 3\r\n"
-                  "led brightness 50\r\n"
-                  "led pattern 3 2 50 30    color, pattern, brightness, frames per second\r\n"
+                  "led look 1 255 0 0 0 0 255    pattern, RGB of the arms, RGB of the body\r\n"
+                  "led pattern 1 1 255 30        color, pattern, brightness, frames per second\r\n"
+                  "led off\r\n"
                   "pilot on, pilot off      restarts the EC\r\n"
                   "ec               values from the EC\r\n");
 }
@@ -191,6 +200,11 @@ static bool parse_change(char *const words[MAX_WORDS], unsigned count, vtx_chang
     {
         change->has_on = true;
         change->values.is_on = strcmp(words[1], "on") == 0;
+        return true;
+    }
+    if (strcmp(words[1], "cut") == 0)
+    {
+        change->cuts_power = true;
         return true;
     }
     if (parse_number(words[1], &number))
@@ -252,10 +266,21 @@ static bool parse_led_command(char *const words[MAX_WORDS], unsigned count, ec_s
         *setting = EC_SETTING_NEXT_COLOR;
         return true;
     }
-    if (count == 3U && (strcmp(words[1], "color") == 0 || strcmp(words[1], "brightness") == 0))
+    if (count == 2U && strcmp(words[1], "off") == 0)
     {
-        *setting = strcmp(words[1], "color") == 0 ? EC_SETTING_COLOR : EC_SETTING_BRIGHTNESS;
+        *setting = EC_SETTING_LOOK;
+        values[0] = 1; /* a pattern, all colors stay black */
+        return true;
+    }
+    if (count == 3U && strcmp(words[1], "color") == 0)
+    {
+        *setting = EC_SETTING_COLOR;
         return parse_bytes(&words[2], 1, values);
+    }
+    if (count == 9U && strcmp(words[1], "look") == 0)
+    {
+        *setting = EC_SETTING_LOOK;
+        return parse_bytes(&words[2], EC_SETTING_MAX_VALUES, values);
     }
     *setting = EC_SETTING_PATTERN;
     return count == 6U && strcmp(words[1], "pattern") == 0 && parse_bytes(&words[2], 4, values);

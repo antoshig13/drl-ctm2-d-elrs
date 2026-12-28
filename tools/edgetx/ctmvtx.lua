@@ -1,14 +1,14 @@
 -- TNS|CTM VTX|TNE
 -- Sets the channel, the power and the output of the VTX on a drone with the CTM
--- receiver (firmware 1.1.2 or newer), over the ELRS radio link. When it opens, it
+-- receiver (firmware 1.3.0 or newer), over the ELRS radio link. When it opens, it
 -- asks for the VTX's current frequency.
 --
--- The LED page changes the LEDs and the pilot mode through the drone's EC. It needs
--- receiver firmware 1.2.0 or newer. The EC cannot tell what is set now, so the page
--- starts with the values below.
+-- The pilot page gives the LEDs the colors of a pilot. The LED page changes the rest of the
+-- LEDs and the pilot mode, all through the drone's EC. The EC cannot tell what is set now,
+-- so these pages start with the values below.
 --
--- Copy this file to /SCRIPTS/TOOLS/ on the SD card and start "CTM VTX" from the
--- Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
+-- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and pictures of the pilots, if you have
+-- them, to /SCRIPTS/CTMVTX/<season>/. Start "CTM VTX" from the Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
 --
 -- Wheel: move   ENTER: choose   PAGE: next row   RTN: leave.   Touch works too.
 
@@ -26,8 +26,30 @@ local BANDS = {
 -- The same limits as in config/user_config.h. The receiver checks them again.
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
--- What the LED page starts with, 0 to 255. Which colors and patterns exist is up to the LED controller.
-local led = { color = 0, brightness = 50, pattern = 0, speed = 30 }
+-- The pilots of every season with the red, green and blue of their arms and body, 0 to 255.
+-- The picture of a pilot is the name in small letters, such as /SCRIPTS/CTMVTX/2025/amari.png,
+-- with 176 x 189 pixels. A pilot without one gets a card in the colors.
+local SEASONS = {
+  { name = "2025",
+    { "Halowalker", arms = { 255, 0, 170 }, body = { 255, 0, 170 } },
+    { "MrChaus", arms = { 80, 255, 0 }, body = { 255, 255, 255 } },
+    { "Killian", arms = { 255, 200, 0 }, body = { 255, 200, 0 } },
+    { "Amari", arms = { 255, 255, 255 }, body = { 255, 255, 255 } },
+    { "Headsup", arms = { 0, 110, 255 }, body = { 0, 110, 255 } },
+    { "AlexFPV", arms = { 0, 70, 255 }, body = { 255, 0, 0 } },
+    { "MCKFPV", arms = { 120, 0, 255 }, body = { 120, 0, 255 } },
+    { "Noical", arms = { 0, 110, 255 }, body = { 255, 150, 0 } },
+    { "Propsicle", arms = { 255, 255, 255 }, body = { 255, 255, 255 } },
+    { "Pawelos", arms = { 255, 60, 0 }, body = { 255, 60, 0 } },
+    { "ChrisM", arms = { 255, 0, 0 }, body = { 255, 0, 0 } },
+    { "Leviathann", arms = { 130, 255, 0 }, body = { 130, 255, 0 } },
+  },
+}
+local PICTURES = "/SCRIPTS/CTMVTX/"
+
+-- What the LED page starts with. The brightness in percent applies to the pilots' colors. Which
+-- colors and patterns exist is up to the LED controller. Pattern or speed 0 made the LEDs go dark.
+local led = { color = 0, brightness = 100, pattern = 1, speed = 30 }
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
@@ -49,8 +71,10 @@ local THIS_SCRIPT = 0xEF
 local GET, SET, STATUS = 0x10, 0x11, 0x90
 local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
 local EC_SET, EC_RESULT = 0x12, 0x91
-local NEXT_COLOR, COLOR, BRIGHTNESS, PATTERN, PILOT_MODE = 1, 2, 3, 4, 5
-local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED = 1, 2, 4, 8, 16, 32
+local NEXT_COLOR, COLOR, PATTERN, PILOT_MODE, LOOK = 1, 2, 4, 5, 6
+local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED, POWER_CUT = 1, 2, 4, 8, 16, 32, 64
+local LOOK_COLOR = 1 -- USER_LED_LOOK_COLOR in config/user_config.h of the receiver
+local OUTPUT_OFF, OUTPUT_ON, OUTPUT_POWER_CUT = 0, 1, 2
 
 -- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
 local PARAMETER_WRITE, TRANSMITTER_STATUS = 0x2D, 0x2E
@@ -63,6 +87,7 @@ local RESULTS = {
   [4] = "The VTX refused it",
   [5] = "The VTX did not confirm it",
   [6] = "Choose a channel first",
+  [7] = "Switch the video on first",
 }
 
 local EC_RESULTS = {
@@ -90,6 +115,7 @@ local requestNumber
 local note                    -- a text about the last action, nil when it is old
 local noteTime = 0
 local pilotMode               -- 1 or 0 once the EC has taken it from here, nil before
+local look                    -- what the LEDs got from here: a pilot, "off", or nil for something else
 
 local isCrossfire = true      -- whether the radio's module speaks CRSF
 local hearsReceiver           -- whether the transmitter gets telemetry, nil before its first status
@@ -163,6 +189,21 @@ local function changeEc(setting, a, b, c, d)
   start({ setting = setting, value = a }, { EC_SET, setting, a or 0, b or 0, c or 0, d or 0 })
 end
 
+-- Dims a part of a color here, because the LED controller's own brightness command does nothing.
+local function dim(part)
+  return math.floor(part * led.brightness / 100 + 0.5)
+end
+
+local function showPilot(pilot)
+  local arms, body = pilot.arms, pilot.body
+  start({ setting = LOOK, look = pilot },
+        { EC_SET, LOOK, led.pattern, dim(arms[1]), dim(arms[2]), dim(arms[3]), dim(body[1]), dim(body[2]), dim(body[3]) })
+end
+
+local function switchLedsOff()
+  start({ setting = LOOK, look = "off" }, { EC_SET, LOOK, led.pattern, 0, 0, 0, 0, 0, 0 })
+end
+
 local function finish(text)
   request = nil
   say(text)
@@ -184,6 +225,8 @@ local function describeState()
     return "Asking the receiver"
   elseif isOutdated() then
     return "No answer from the receiver"
+  elseif has(POWER_CUT) then
+    return "The video has no power, ON brings it back"
   elseif not has(ANSWERS) then
     return RESULTS[3]
   elseif has(BUSY) then
@@ -209,6 +252,10 @@ local function handleStatus(data)
     finish(RESULTS[result] or ("Error " .. result))
   elseif has(BUSY) then
     say("Waiting for the VTX")
+  elseif has(POWER_CUT) then
+    finish("Done, the video has no power")
+  elseif has(CONFIRMED) and request.on == OUTPUT_OFF and request.what == SET_ON then
+    finish("Done. Still a picture? OFF again cuts its power")
   elseif has(CONFIRMED) then
     finish("Done, confirmed by the VTX")
   end
@@ -223,6 +270,9 @@ local function handleEcResult(number, result)
     pilotMode = request.value
     finish("Done, the EC saves it and restarts")
   else
+    if request.setting ~= PATTERN then
+      look = request.look
+    end
     finish("Done, the EC passed it on to the LEDs")
   end
 end
@@ -246,7 +296,7 @@ local function describeSilence()
   if request.isAccepted then
     return "The change was not confirmed"
   elseif request.setting and status and hearsReceiver then
-    return "No answer. Does the receiver have firmware 1.2.0?"
+    return "No answer. Does the receiver have firmware 1.3.0?"
   end
   return "No answer from the receiver"
 end
@@ -265,7 +315,7 @@ local function talk()
         sendRequest() -- the receiver carries out a repeated request only once
       end
     end
-  elseif now - lastSendTime >= ((isOutdated() or not has(CONFIRMED)) and REPEAT_AFTER or REFRESH_AFTER) then
+  elseif now - lastSendTime >= ((isOutdated() or not (has(CONFIRMED) or has(POWER_CUT))) and REPEAT_AFTER or REFRESH_AFTER) then
     send({ GET })
   end
   if now - askedTransmitterTime >= ASK_TRANSMITTER_EVERY then
@@ -275,14 +325,17 @@ end
 
 -- ------------------------------------------------------------- buttons on pages
 
--- A page is a list of buttons: x, y, w, h, text, action, and optionally mhz, power, on or
--- pilotMode, which it stands for. "row" is what PAGE jumps over.
+-- A page is a list of buttons: x, y, w, h, text, action, and optionally mhz, power, on,
+-- pilotMode or look, which it stands for. "row" is what PAGE jumps over.
 local mainPage = {}
 local keypad = {}
 local ledPage = {}
+local pilotPage = {} -- without buttons, see further down
 local page = mainPage
 local cursor = { [mainPage] = 1, [keypad] = 1, [ledPage] = 1 }
 local typed = ""
+local shown = { season = #SEASONS, pilot = 1 } -- on the pilot page
+local pageBeforePilots = mainPage
 
 local function add(target, button)
   target[#target + 1] = button
@@ -314,6 +367,24 @@ local function openKeypad()
   open(keypad)
 end
 
+local function openPilots()
+  pageBeforePilots = page
+  open(pilotPage)
+end
+
+local function switchVideoOff()
+  local isOff = not isOutdated() and has(CONFIRMED) and not has(ON)
+  change(SET_ON, nil, nil, isOff and OUTPUT_POWER_CUT or OUTPUT_OFF)
+end
+
+local function setPilotMode(value)
+  if has(POWER_CUT) then
+    say(RESULTS[7]) -- the EC restarts, and hangs when it does not find the OSD chip
+  else
+    changeEc(PILOT_MODE, value)
+  end
+end
+
 local function makeMainPage()
   for row = 1, #BANDS do
     for channel = 1, 8 do
@@ -323,16 +394,17 @@ local function makeMainPage()
     end
   end
   local y, row = 200, #BANDS + 1
-  add(mainPage, { x = 30, y = y, w = 86, h = 32, row = row, text = "Type MHz", action = openKeypad })
-  add(mainPage, { x = 120, y = y, w = 54, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
+  add(mainPage, { x = 30, y = y, w = 78, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  add(mainPage, { x = 112, y = y, w = 48, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
+  add(mainPage, { x = 164, y = y, w = 56, h = 32, row = row, text = "Pilots", action = openPilots })
   for power = 1, 4 do
-    add(mainPage, { x = 178 + (power - 1) * 39, y = y, w = 36, h = 32, row = row, text = "P" .. power,
+    add(mainPage, { x = 224 + (power - 1) * 34, y = y, w = 31, h = 32, row = row, text = "P" .. power,
                     power = power, action = function() change(SET_POWER, nil, power) end })
   end
-  add(mainPage, { x = 338, y = y, w = 66, h = 32, row = row, text = "ON", on = true,
-                  action = function() change(SET_ON, nil, nil, 1) end })
-  add(mainPage, { x = 409, y = y, w = 66, h = 32, row = row, text = "OFF", on = false,
-                  action = function() change(SET_ON, nil, nil, 0) end })
+  add(mainPage, { x = 361, y = y, w = 55, h = 32, row = row, text = "ON", on = true,
+                  action = function() change(SET_ON, nil, nil, OUTPUT_ON) end })
+  add(mainPage, { x = 420, y = y, w = 55, h = 32, row = row, text = "OFF", on = false,
+                  action = switchVideoOff })
 end
 
 local function makeKeypad()
@@ -352,16 +424,20 @@ local function makeKeypad()
                 action = function() open(mainPage) end })
 end
 
-local function setPattern()
-  changeEc(PATTERN, led.color, led.pattern, led.brightness, led.speed)
+-- The brightness and the pattern belong to the colors of a pilot, so these are sent again.
+local function setLook()
+  showPilot(SEASONS[shown.season][shown.pilot])
+end
+
+local function setSpeed()
+  changeEc(PATTERN, look and LOOK_COLOR or led.color, led.pattern, 255, led.speed)
 end
 
 local LED_ROWS = {
-  { name = "Color", key = "color", step = 1, min = 0, set = function() changeEc(COLOR, led.color) end },
-  { name = "Brightness", key = "brightness", step = 10, min = 0,
-    set = function() changeEc(BRIGHTNESS, led.brightness) end },
-  { name = "Pattern", key = "pattern", step = 1, min = 0, set = setPattern },
-  { name = "Speed", key = "speed", step = 5, min = 5, set = setPattern },
+  { name = "Color", key = "color", step = 1, min = 0, max = 255, set = function() changeEc(COLOR, led.color) end },
+  { name = "Brightness %", key = "brightness", step = 10, min = 10, max = 100, set = setLook },
+  { name = "Pattern", key = "pattern", step = 1, min = 1, max = 255, set = setLook },
+  { name = "Speed", key = "speed", step = 5, min = 5, max = 255, set = setSpeed },
 }
 
 local function ledRowY(row)
@@ -371,7 +447,7 @@ end
 local function addStep(row, x, text, step)
   local setting = LED_ROWS[row]
   add(ledPage, { x = x, y = ledRowY(row), w = 70, h = 32, row = row, text = text, action = function()
-    led[setting.key] = math.max(setting.min, math.min(255, led[setting.key] + step))
+    led[setting.key] = math.max(setting.min, math.min(setting.max, led[setting.key] + step))
   end })
 end
 
@@ -382,13 +458,15 @@ local function makeLedPage()
     add(ledPage, { x = 365, y = ledRowY(row), w = 110, h = 32, row = row, text = "Set", action = LED_ROWS[row].set })
   end
   local y, row = 200, #LED_ROWS + 1
-  add(ledPage, { x = 10, y = y, w = 90, h = 32, row = row, text = "Back", action = function() open(mainPage) end })
-  add(ledPage, { x = 110, y = y, w = 120, h = 32, row = row, text = "Next color",
+  add(ledPage, { x = 4, y = y, w = 54, h = 32, row = row, text = "Back", action = function() open(mainPage) end })
+  add(ledPage, { x = 62, y = y, w = 62, h = 32, row = row, text = "Pilots", action = openPilots })
+  add(ledPage, { x = 128, y = y, w = 90, h = 32, row = row, text = "Next color",
                  action = function() changeEc(NEXT_COLOR) end })
-  add(ledPage, { x = 240, y = y, w = 115, h = 32, row = row, text = "Pilot ON", pilotMode = 1,
-                 action = function() changeEc(PILOT_MODE, 1) end })
-  add(ledPage, { x = 360, y = y, w = 115, h = 32, row = row, text = "Pilot OFF", pilotMode = 0,
-                 action = function() changeEc(PILOT_MODE, 0) end })
+  add(ledPage, { x = 222, y = y, w = 86, h = 32, row = row, text = "LEDs OFF", look = "off", action = switchLedsOff })
+  add(ledPage, { x = 312, y = y, w = 78, h = 32, row = row, text = "Mode ON", pilotMode = 1,
+                 action = function() setPilotMode(1) end })
+  add(ledPage, { x = 394, y = y, w = 82, h = 32, row = row, text = "Mode OFF", pilotMode = 0,
+                 action = function() setPilotMode(0) end })
 end
 
 local function isVisible(button)
@@ -403,13 +481,18 @@ local function stateOf(button)
   if request then
     if (button.mhz and request.what == SET_FREQUENCY and button.mhz == request.mhz)
         or (button.power and request.what == SET_POWER and button.power == request.power)
-        or (on ~= nil and request.what == SET_ON and on == (request.on == 1))
-        or (button.pilotMode and request.setting == PILOT_MODE and button.pilotMode == request.value) then
+        or (on ~= nil and request.what == SET_ON and on == (request.on == OUTPUT_ON))
+        or (button.pilotMode and request.setting == PILOT_MODE and button.pilotMode == request.value)
+        or (button.look and button.look == request.look) then
       return "wanted"
     end
   end
   if button.pilotMode then
     return button.pilotMode == pilotMode and "confirmed" or nil
+  elseif button.look then
+    return button.look == look and "confirmed" or nil
+  elseif has(POWER_CUT) and not isOutdated() then
+    return on == false and "confirmed" or nil
   end
   if isOutdated() or not has(CONFIRMED) then
     return nil
@@ -466,10 +549,14 @@ end
 local function headline()
   if page == ledPage then
     return "LEDs and pilot mode"
+  elseif page == pilotPage then
+    return "Season " .. SEASONS[shown.season].name .. "   " .. shown.pilot .. " / " .. #SEASONS[shown.season]
   elseif status == nil then
     return "Reading the VTX"
   elseif isOutdated() then
     return "Contact lost"
+  elseif has(POWER_CUT) then
+    return "Video power cut"
   elseif has(BUSY) then
     return "Changing"
   elseif not has(CONFIRMED) then
@@ -489,8 +576,12 @@ local function footer()
     return note
   elseif page == keypad then
     return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
-  elseif page == ledPage and not isOutdated() and not has(ARMED) then
-    return "Set on Pattern or Speed sends all four values"
+  elseif isOutdated() or has(ARMED) then
+    return describeState()
+  elseif page == ledPage then
+    return "Brightness and Pattern are for the colors of " .. SEASONS[shown.season][shown.pilot][1]
+  elseif page == pilotPage then
+    return "Swipe or turn, then tap or ENTER" .. (#SEASONS > 1 and ".  PAGE: season" or "")
   end
   return describeState()
 end
@@ -516,6 +607,114 @@ local function drawBackground()
   lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
 end
 
+-- ------------------------------------------------------------- the pilot page
+
+local CARD = { x = 152, y = 38, w = 176, h = 189 }
+local SMALL_PERCENT = 55
+local SMALL = { left = 24, right = 359, y = 62, w = 97, h = 104 }
+
+local pictures = {} -- by pilot: a bitmap, or false when there is none
+local hasLoaded     -- one picture per run() at most, because the SD card is slow
+
+local function pictureOf(pilot, season)
+  if pictures[pilot] == nil and not hasLoaded then
+    hasLoaded = true
+    local picture = Bitmap.open(PICTURES .. season.name .. "/" .. string.lower(pilot[1]) .. ".png")
+    pictures[pilot] = Bitmap.getSize(picture) > 0 and picture
+  end
+  return pictures[pilot]
+end
+
+local function colorOf(part)
+  return lcd.RGB(part[1], part[2], part[3])
+end
+
+local function drawPilot(pilot, x, y, w, h, percent)
+  local picture = pictureOf(pilot, SEASONS[shown.season])
+  if picture then
+    lcd.drawBitmap(picture, x, y, percent)
+    return
+  end
+  lcd.drawFilledRectangle(x, y, w, h, BUTTON)
+  lcd.drawFilledRectangle(x, y, w, math.floor(h / 4), colorOf(pilot.arms))
+  lcd.drawFilledRectangle(x, y + h - math.floor(h / 4), w, math.floor(h / 4), colorOf(pilot.body))
+  lcd.drawText(x + math.floor(w / 2), y + math.floor(h / 2) - 10, pilot[1], CENTER + WHITE)
+end
+
+-- The first pilot follows the last one.
+local function neighbor(step)
+  return (shown.pilot - 1 + step) % #SEASONS[shown.season] + 1
+end
+
+local function drawPart(x, name, part)
+  lcd.drawText(x + 48, 176, name, CENTER + WHITE)
+  drawSlanted(x, 198, 97, 28, 7, WHITE)
+  drawSlanted(x + 3, 200, 91, 24, 6, colorOf(part))
+end
+
+local function drawPilotPage()
+  local season = SEASONS[shown.season]
+  local pilot = season[shown.pilot]
+  local frame = WHITE
+  if request and request.look == pilot then
+    frame = WANTED
+  elseif look == pilot then
+    frame = CONFIRMED_COLOR
+  end
+  hasLoaded = false
+  lcd.drawFilledRectangle(CARD.x - 4, CARD.y - 4, CARD.w + 8, CARD.h + 8, frame)
+  drawPilot(pilot, CARD.x, CARD.y, CARD.w, CARD.h, 100)
+  if #season > 1 then
+    drawPilot(season[neighbor(-1)], SMALL.left, SMALL.y, SMALL.w, SMALL.h, SMALL_PERCENT)
+    drawPilot(season[neighbor(1)], SMALL.right, SMALL.y, SMALL.w, SMALL.h, SMALL_PERCENT)
+    lcd.drawFilledTriangle(6, 114, 18, 102, 18, 126, WHITE)
+    lcd.drawFilledTriangle(473, 114, 461, 102, 461, 126, WHITE)
+  end
+  drawPart(SMALL.left, "Arms", pilot.arms)
+  drawPart(SMALL.right, "Body", pilot.body)
+end
+
+local function changeSeason(step)
+  shown.season = (shown.season - 1 + step) % #SEASONS + 1
+  shown.pilot = 1
+end
+
+local function tapPilotPage(x)
+  if x < CARD.x then
+    shown.pilot = neighbor(-1)
+  elseif x >= CARD.x + CARD.w then
+    shown.pilot = neighbor(1)
+  else
+    setLook()
+  end
+end
+
+local function handlePilotEvent(event, touchState)
+  if event == EVT_VIRTUAL_EXIT then
+    open(pageBeforePilots)
+  elseif event == EVT_VIRTUAL_NEXT then
+    shown.pilot = neighbor(1)
+  elseif event == EVT_VIRTUAL_PREV then
+    shown.pilot = neighbor(-1)
+  elseif event == EVT_VIRTUAL_NEXT_PAGE then
+    changeSeason(1)
+  elseif event == EVT_VIRTUAL_PREV_PAGE then
+    changeSeason(-1)
+  elseif event == EVT_VIRTUAL_ENTER then
+    setLook()
+  elseif event == EVT_TOUCH_TAP and touchState then
+    tapPilotPage(touchState.x)
+  elseif event == EVT_TOUCH_SLIDE and touchState then
+    if touchState.swipeLeft then
+      shown.pilot = neighbor(1)
+    elseif touchState.swipeRight then
+      shown.pilot = neighbor(-1)
+    end
+  end
+end
+
+-- ------------------------------------------------------------------ every page
+
 local function draw()
   drawBackground()
   lcd.drawText(32, 6, "CTM VTX", BOLD + WHITE)
@@ -530,6 +729,8 @@ local function draw()
       drawSlanted(204, ledRowY(row), 72, 32, 6, BACKGROUND)
       lcd.drawText(240, ledRowY(row) + 6, tostring(led[LED_ROWS[row].key]), CENTER + WHITE)
     end
+  elseif page == pilotPage then
+    drawPilotPage()
   else
     lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
     lcd.drawText(30, 110, "MHz", WHITE)
@@ -584,6 +785,8 @@ end
 local function handleEvent(event, touchState)
   if event == nil or event == 0 then
     return false
+  elseif page == pilotPage then
+    handlePilotEvent(event, touchState)
   elseif event == EVT_VIRTUAL_EXIT then
     if page == mainPage then
       return true

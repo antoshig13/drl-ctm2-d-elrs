@@ -19,6 +19,7 @@
 #include "drivers/watchdog.h"
 #include "ec/ec_link.h"
 #include "ec/ec_remote.h"
+#include "ec/ec_settings.h"
 #include "fc/fc_port.h"
 #include "link/receiver_link.h"
 #include "status_leds.h"
@@ -429,6 +430,7 @@ static void run_vtx(uint32_t now_ms)
 
     follow_vtx_switch(&status, now_ms);
     vtx_control_poll(is_armed, now_ms);
+    board_cut_vtx_power(vtx_control_status().is_power_cut);
     vtx_remote_poll(is_armed, crsf_router_send_to_transmitter);
     console_commands_poll(is_armed, now_ms);
 
@@ -472,6 +474,7 @@ static void run_ec_link(uint32_t now_ms)
     ec_telemetry_t telemetry;
 
     ec_link_poll(&input, now_ms);
+    ec_settings_poll(now_ms);
     ec_remote_poll(crsf_router_send_to_transmitter);
     if (ec_link_take_telemetry(&telemetry))
     {

@@ -36,6 +36,7 @@ typedef struct
     bool has_power;
     bool has_on;
     vtx_setup_t values;
+    bool cuts_power; /* instead of everything else, see vtx_control_request() */
 } vtx_change_t;
 
 /* The numbers are part of the protocol with the radio's script. */
@@ -48,6 +49,7 @@ typedef enum
     VTX_RESULT_REFUSED = 4,       /* the VTX answered NAK or read back something else */
     VTX_RESULT_NOT_CONFIRMED = 5, /* no lock, or its transmit switches are in the wrong position */
     VTX_RESULT_NO_FREQUENCY = 6,  /* the power only applies together with a frequency */
+    VTX_RESULT_POWER_CUT = 7,     /* its power is cut, so switch it on first */
 } vtx_result_t;
 
 typedef struct
@@ -55,6 +57,7 @@ typedef struct
     bool is_busy;
     bool is_answering;
     bool is_confirmed; /* the VTX has confirmed everything in setup */
+    bool is_power_cut;
     bool is_transmitting; /* the state of its transmit switches when last asked */
     vtx_setup_t setup;
     uint16_t frequency_mhz; /* on which the VTX is, also when it chose that by itself */
@@ -67,6 +70,10 @@ void vtx_control_init(const vtx_setup_t *setup, uint32_t now_ms);
 /*
  * Asks for a change. It is refused while armed, so that nobody loses the picture in
  * flight. OK only means that it was accepted; watch the status for the outcome.
+ *
+ * Off stops the synthesizer, and the VTX keeps listening. Cutting its power is the harder way,
+ * with the line that DRL's firmware used for it. Then the VTX hears nothing until it is
+ * switched on, and the OSD chip may lose its power too.
  */
 vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed);
 

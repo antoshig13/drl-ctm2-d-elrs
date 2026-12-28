@@ -4,7 +4,8 @@
  *
  * What the commands do was read from the EC's original firmware:
  *   LEDs        the EC hands them on to the LED controller and gets no answer, so neither the
- *               result nor the current state can be read back
+ *               result nor the current state can be read back. Every number of a color holds a
+ *               pattern, a brightness and two colors, one for the arms and one for the body
  *   pilot mode  on or off, saved by the EC, which then restarts. On: it takes "armed" and
  *               "failsafe" from the flight controller, steps through the LED colors when radio
  *               channel 6 goes above the middle while disarmed, and hides its start warnings.
@@ -15,15 +16,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define EC_SETTING_MAX_VALUES 4U
+#define EC_SETTING_MAX_VALUES 7U
 
 typedef enum
 {
     EC_SETTING_NEXT_COLOR = 1, /* no value */
     EC_SETTING_COLOR = 2,      /* the number of the color */
-    EC_SETTING_BRIGHTNESS = 3,
-    EC_SETTING_PATTERN = 4,    /* color, pattern, brightness, frames per second (not 0) */
+    /* 3 was "led brightness", which does nothing on the real drone */
+    EC_SETTING_PATTERN = 4,    /* color, pattern, brightness, frames per second. The last three not 0 */
     EC_SETTING_PILOT_MODE = 5, /* 0 or 1 */
+    EC_SETTING_LOOK = 6,       /* pattern, red, green, blue of the arms, the same of the body */
 } ec_setting_t;
 
 typedef enum
@@ -38,6 +40,9 @@ typedef enum
 /* OK means that the change is on its way. Unused values are ignored. */
 ec_result_t ec_settings_request(ec_setting_t setting, const uint8_t values[EC_SETTING_MAX_VALUES], bool is_armed,
                                 uint32_t now_ms);
+
+/* Call about once per millisecond. */
+void ec_settings_poll(uint32_t now_ms);
 
 bool ec_settings_is_busy(void);
 

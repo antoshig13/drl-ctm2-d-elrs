@@ -21,12 +21,14 @@ Keep the VTX cool, for example with a fan.
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
    It should not say `no answer`.
 5. Type `vtx R1`. After about 3 seconds it should say `5658 MHz R1, confirmed, output on`, and goggles
-   on R1 should show a picture. Try `vtx power 1`, `vtx off` and `vtx on`.
+   on R1 should show a picture. Try `vtx power 1`, `vtx off` and `vtx on`. After `vtx off` the picture has to stay away. If it
+   does not, try `vtx cut`, and check the OSD after `vtx on`.
 6. Do the same from the radio with the script below. Then arm without propellers and check that a change
    is refused.
 7. On the EC's USB console type `dan_ping 10`. `PING RESPONSE` means that the Dan link works in both directions.
-8. Press *Next color* on the LED page. The LEDs should change. Press *Pilot ON*: the EC restarts, and `info` on its
-   USB console should then show `Pilot Mode: 1`. *Pilot OFF* undoes it.
+8. Press *Next color* on the LED page. The LEDs should change. Press *Mode ON*: the EC restarts, and `info` on its
+   USB console should then show `Pilot Mode: 1`. *Mode OFF* undoes it.
+   Then choose a pilot on the pilot page, and try *LEDs OFF*.
 9. Switch the radio off while armed. SBUS has to stop and the motors with it.
 
 ## Controlling the VTX
@@ -39,8 +41,18 @@ A change is only accepted **while disarmed**, and only from 5645 to 5945 MHz. It
 the VTX has acknowledged every command, reports a lock, and reports its output switches in the right position.
 
 The frequency and the power are saved in the receiver and sent again whenever the VTX restarts, also in flight.
-"Off" switches off the RF output of the synthesizer and the amplifiers. It is not saved: after the drone was unplugged, the VTX is on again. It always transmits for a few
-seconds on the channel of its own pins before the receiver can reach it.
+"Off" is not saved: after the drone was unplugged, the VTX is on again. It always transmits for a few seconds on the channel of
+its own pins before the receiver can reach it.
+
+There are two steps of off:
+
+1. **Off** clears the transmit switches, the RF output of the synthesizer, and stops the synthesizer itself (its power-down bit). Up to
+   1.2.0 the synthesizer kept running. On the real drone the picture then came back after a moment of snow. The VTX still answers.
+2. **Power cut**, with OFF pressed again or `vtx cut`, drives PTC2 high. That is DRL's own off line. The VTX does not answer until it
+   is switched on again, and changes are refused with "switch the video on first".
+
+It is not known what else hangs on that line. The OSD chip may lose its power too. The EC waits for that chip without a limit, so it may hang, and
+it surely needs the chip when it restarts. So the script does not change the pilot mode while the power is cut.
 
 ![The script with the channel table](images/vtx-table.png)
 ![Typing a frequency](images/vtx-keypad.png)
@@ -89,18 +101,25 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 |---|---|---|
 | Next color | `led next` | `led advance` |
 | Color | `led color 3` | `led color 3` |
-| Brightness | `led brightness 50` | `led brightness 50` |
-| Pattern, Speed | `led pattern 3 2 50 30` | `led parameters 3 2 50 30`: color, pattern, brightness, frames per second |
-| Pilot ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
+| Pilot, Brightness, Pattern | `led look 1 255 0 0 0 0 255` | `led custom_color 1 1 255 255 0 0 0 0 255`, then `led color 1`: color to overwrite, pattern, brightness, RGB of the arms, RGB of the body |
+| LEDs OFF | `led off` | the same with six zeros |
+| Speed | `led pattern 3 2 255 30` | `led parameters 3 2 255 30`: color, pattern, brightness, frames per second |
+| Mode ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
 
+![The pilot page](images/pilot-page.png)
 ![The LED page](images/led-page.png)
 
 - The console of the EC can do much more, for example kill the drone. So the receiver only sends the lines in this
-  table, with numbers from 0 to 255, and never text from the radio.
+  table, with numbers up to 255, and never text from the radio.
 - The EC acknowledges that it took a line. It passes LED commands on without an answer, so "Done" does not prove that the
   LEDs changed.
 - Which colors and patterns exist, and whether they are kept after a power cycle, is decided by the LED controller. Its
-  firmware is not known. Start with a low brightness.
+  firmware is not known, so the meaning of the numbers for the pattern, the arms and the body is our best reading of the EC's texts.
+- `led brightness` of the EC did nothing on the real drone. So the script makes the red, green and blue smaller instead.
+- `led parameters` with pattern 0 made the LEDs dark, and they took no more changes. The receiver refuses a 0 for the pattern, the
+  brightness and the speed.
+- The pilots overwrite the LED controller's color 1 (`USER_LED_LOOK_COLOR`). The others stay as DRL made them.
+- To learn more, type `led console help` and `ledc_status` on the EC's USB console.
 - Changes are refused while armed, and in particular the pilot mode, because it restarts the EC.
 
 **What the pilot mode does**, read from the EC's original firmware: it is a switch, on or off. Setting it also sets three
@@ -113,7 +132,7 @@ others, saves all four, and restarts the EC.
 | The OSD shows no warnings from the start-up checks | `diagnostics_override` |
 | The OSD title says "(Pilot)" | |
 
-It does not choose an LED pattern. `Pilot OFF` switches all of these off, also if they were set one by one before.
+It does not choose an LED pattern. *Mode OFF* switches all of these off, also if they were set one by one before.
 
 ## The EC link
 
@@ -137,7 +156,7 @@ Good to know:
   Type `revive` on the EC's USB console, or change `USER_EC_CHANNEL`.
 - The battery voltage from the EC appears on the radio as `RxBt`. `ec` on the receiver's console shows the other values.
 - PTB19 goes high while the receiver sends to the EC, as in the original. What it switches is not known.
-- PTC2 of the receiver (ball C2) is held low, because high switches the VTX off. PTD5 (ball A7) is held high, so that
+- PTC2 of the receiver (ball C2) is held low, because high switches the VTX off. Only the power cut drives it high. PTD5 (ball A7) is held high, so that
   the chip in the SBUS line inverts. The original firmware does both.
 - Plug in the battery **before** the USB cable of the EC. The EC checks the battery, the OSD chip and the camera only once,
   when it starts. On USB power alone it reports `VBAT FAULT`, and can report `OSD COM FAIL` and `CAM NO CON`.

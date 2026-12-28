@@ -7,10 +7,11 @@
  *   GET     0x10
  *   SET     0x11, request number, what to change, frequency u16, power level, on
  *           what to change: 1 frequency, 2 power, 4 on or off, added up
+ *           on: 0 off, 1 on, 2 cut the VTX's power
  *   STATUS  0x90, number of the last request, its result, flags, frequency u16, power
  *           power: the level, plus 16 times the highest level that is allowed
  *           flags: 1 busy, 2 VTX answers, 4 VTX has confirmed all of this, 8 on,
- *                  16 its transmit switches are on, 32 armed
+ *                  16 its transmit switches are on, 32 armed, 64 its power is cut
  *
  * GET and SET are always answered, and the end of a change is reported without being
  * asked. A request may arrive twice when the radio repeats it. It is carried out once.

@@ -2,7 +2,7 @@
  * The LEDs and the pilot mode from the script on the radio (tools/edgetx/ctmvtx.lua), in the
  * same private CRSF frames as vtx_remote.h:
  *
- *   SET     0x12, request number, setting, four values (see ec_settings.h)
+ *   SET     0x12, request number, setting, 4 to 7 values (see ec_settings.h)
  *   RESULT  0x91, request number, result
  *
  * The result follows as soon as the EC has answered or has not. A request may arrive twice

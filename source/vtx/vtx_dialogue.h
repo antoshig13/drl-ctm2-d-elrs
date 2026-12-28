@@ -16,6 +16,9 @@ typedef enum
 {
     VTX_STEP_SET_POWER,
     VTX_STEP_READ_POWER,
+    VTX_STEP_LEARN_SYNTHESIZER,
+    VTX_STEP_SET_SYNTHESIZER,
+    VTX_STEP_READ_SYNTHESIZER,
     VTX_STEP_SET_OUTPUT,
     VTX_STEP_READ_OUTPUT,
     VTX_STEP_SET_FREQUENCY,
@@ -48,20 +51,27 @@ typedef struct
     uint8_t channel;      /* 0 to 15, which it uses until it gets a frequency */
 } vtx_pins_t;
 
+/* What the VTX has said about itself. Some commands need it. */
+typedef struct
+{
+    vtx_pins_t pins;
+    uint32_t synthesizer_control; /* register 4 of the synthesizer, once it was learned */
+} vtx_facts_t;
+
 /* The first step from the given one on that this setup needs. */
 vtx_step_t vtx_dialogue_next_step(vtx_step_t step, const vtx_setup_t *setup);
 
-/* The channel is only used by VTX_STEP_READ_CHANNEL. */
-vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, uint8_t channel);
+vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, const vtx_facts_t *facts);
 
 /* The VTX carries out one of the commands without a word. */
 bool vtx_dialogue_has_answer(vtx_step_t step);
 
 /* The line comes without its end. */
-vtx_answer_t vtx_dialogue_judge(vtx_step_t step, const vtx_setup_t *setup, const char *line);
+vtx_answer_t vtx_dialogue_judge(vtx_step_t step, const vtx_setup_t *setup, const vtx_facts_t *facts, const char *line);
 
-/* These read the answers to VTX_STEP_READ_PINS and _CHANNEL. False when the line is something else. */
+/* These read the answers to VTX_STEP_READ_PINS, _LEARN_SYNTHESIZER and _READ_CHANNEL. False when the line is something else. */
 bool vtx_dialogue_read_pins(const char *line, vtx_pins_t *pins);
+bool vtx_dialogue_read_synthesizer(const char *line, uint32_t *control);
 bool vtx_dialogue_read_channel(const char *line, uint16_t *frequency_mhz);
 
 /* Whether the line is the greeting that the VTX sends when it has started. */

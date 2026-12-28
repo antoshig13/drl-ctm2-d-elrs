@@ -208,7 +208,6 @@ def test_leds_and_pilot_mode(bench):
 
     ec = EcConsole(bench.device)
     for command, line in ((b"led next\r", "led advance"), (b"led color 3\r", "led color 3"),
-                          (b"led brightness 50\r", "led brightness 50"),
                           (b"led pattern 3 2 50 30\r", "led parameters 3 2 50 30"),
                           (b"pilot on\r", "set pilot_mode 1"), (b"pilot off\r", "set pilot_mode 0")):
         bench.device.console.clear()
@@ -216,6 +215,11 @@ def test_leds_and_pilot_mode(bench):
         run_until(lambda: "ec: the EC took it" in bench.console())
         assert ec.lines == [line]
         ec.lines.clear()
+    bench.device.console.clear()
+    bench.device.console_input += b"led look 1 255 0 0 0 0 255\r"
+    run_until(lambda: "ec: the EC took it" in bench.console())
+    assert ec.lines == ["led custom_color 1 1 255 255 0 0 0 0 255", "led color 1"]
+    ec.lines.clear()
     for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
                             (b"led pattern 1 2 3 0\r", "out of range")):
         bench.device.console.clear()
@@ -236,11 +240,17 @@ class Vtx:
         self.device = device
         self.commands = []
         self.type = b"vTX"
-        self.synthesizer = b"0x35000076"
+        self.synthesizer = {b"4": b"0x2A280184", b"6": b"0x35000076"}  # the registers
+        self.is_power_cut = False
         self.power = b"3900.000 6100.000 2"
 
     def answer(self):
-        assert self.device.driven_level(2, 2) == 0, "PTC2 has to stay low, or the VTX is off"
+        level = self.device.driven_level(2, 2)
+        assert level is not None, "a floating PTC2 keeps the VTX off"
+        self.is_power_cut = level == 1
+        if self.is_power_cut:
+            self.device.vtx_output.clear()
+            return
         *lines, rest = bytes(self.device.vtx_output).split(b"\r\n")
         self.device.vtx_output[:] = rest
         for line in lines:
@@ -249,12 +259,13 @@ class Vtx:
             if word == b"wr_ut":
                 self.type = argument
             elif word == b"wr_synth":
-                self.synthesizer = argument.removeprefix(b"6 ")
+                register, _, value = argument.partition(b" ")
+                self.synthesizer[register] = value
             elif word == b"wr_pwr_lvl_tbl":
                 self.power = b"3900.000 6100.000 " + argument[-1:]
                 continue  # the only one without an answer
             answers = {b"rd_ut": self.type, b"rd_ld": b"2", b"rd_gpio": b"0xDC36" if self.type == b"vTX" else b"0x1C36",
-                       b"rd_synth": self.synthesizer, b"rd_pwr_lvl_tbl": self.power, b"rd_freq": b"5665.000000 1.234000"}
+                       b"rd_synth": self.synthesizer.get(argument), b"rd_pwr_lvl_tbl": self.power, b"rd_freq": b"5665.000000 1.234000"}
             self.device.vtx_input += answers.get(word, b"ACK") + b"\n"
 
 

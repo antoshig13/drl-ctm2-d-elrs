@@ -20,4 +20,7 @@ void board_set_led(board_led_t led, bool is_on);
 
 void board_restart(void);
 
+/* The line that DRL's firmware used to switch the VTX off. */
+void board_cut_vtx_power(bool is_cut);
+
 #endif

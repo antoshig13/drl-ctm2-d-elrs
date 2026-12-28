@@ -10,7 +10,9 @@ enum
     RESPONSE_RESULT = 0x91,
 };
 
-#define SET_LENGTH (3U + EC_SETTING_MAX_VALUES)
+#define SET_HEADER_LENGTH 3U
+#define SET_LENGTH (SET_HEADER_LENGTH + EC_SETTING_MAX_VALUES)
+#define SET_MIN_LENGTH (SET_HEADER_LENGTH + 4U)
 
 typedef struct
 {
@@ -37,12 +39,15 @@ static void send_result(void (*reply)(const uint8_t *frame))
     reply(frame);
 }
 
-static void handle_set(const uint8_t *payload, bool is_armed, uint32_t now_ms)
+static void handle_set(const uint8_t *payload, uint8_t length, bool is_armed, uint32_t now_ms)
 {
-    if (memcmp(payload, remote.last_set, SET_LENGTH) != 0)
+    uint8_t set[SET_LENGTH] = {0}; /* values that were not sent are 0 */
+
+    memcpy(set, payload, length < SET_LENGTH ? length : SET_LENGTH);
+    if (memcmp(set, remote.last_set, SET_LENGTH) != 0)
     {
-        memcpy(remote.last_set, payload, SET_LENGTH);
-        remote.result = ec_settings_request((ec_setting_t)payload[2], &payload[3], is_armed, now_ms);
+        memcpy(remote.last_set, set, SET_LENGTH);
+        remote.result = ec_settings_request((ec_setting_t)set[2], &set[SET_HEADER_LENGTH], is_armed, now_ms);
         remote.is_waiting = remote.result == EC_RESULT_OK;
     }
 }
@@ -56,9 +61,9 @@ bool ec_remote_handle(const uint8_t *frame, bool is_armed, uint32_t now_ms, void
     {
         return false;
     }
-    if (length >= SET_LENGTH)
+    if (length >= SET_MIN_LENGTH)
     {
-        handle_set(payload, is_armed, now_ms);
+        handle_set(payload, length, is_armed, now_ms);
         remote.listener = frame[CRSF_OFFSET_ORIGIN];
         if (!remote.is_waiting)
         {
