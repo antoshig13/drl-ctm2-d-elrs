@@ -10,8 +10,8 @@ The official ELRS code only runs on ESP chips, so this is a rewrite for this chi
 the ExpressLRS source code. It is not an official ExpressLRS release.
 
 **Status:** works on a real board with an ELRS 4.x transmitter at 100 Hz, sending SBUS to the
-flight controller. The other rates, CRSF and updates over the air have only been tested on an
-emulated chip with a simulated transmitter. Test on the bench, without propellers, first.
+flight controller. An update over the air from an EdgeTX radio also works on the real board, in 6.5 minutes.
+The other rates and CRSF have only been tested on an emulated chip with a simulated transmitter. Test on the bench, without propellers, first.
 
 ## Which packet rates work
 
@@ -62,7 +62,7 @@ and delete the old file.
 
 | Version | What changed |
 |---|---|
-| 1.3.0 | VTX off stops the synthesizer, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. The brightness is part of the colors, and pattern or speed 0 is refused. These changes are only tested on a computer so far. Channels, power levels and the link to the radio are as in 1.2.0, which works on the real board. |
+| 1.3.0 | VTX off stops the synthesizer, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. The brightness is part of the colors, and pattern or speed 0 is refused. On the real drone, choosing a pilot does not change the LEDs yet. The other changes are only tested on a computer so far. Channels, power levels and the link to the radio are as in 1.2.0, which works on the real board. |
 
 Only the current version is kept here. Older ones are in the git history.
 
@@ -146,7 +146,7 @@ flash has to be over SWD.
 
     python tools/usb_update.py COM5 elrs-rx-mk22_ota.bin
 
-An update takes about 3 minutes at 100 Hz and 6 minutes at 50 Hz. The receiver stores
+An update takes about 6 minutes at 100 Hz with *Telem Ratio* at 1:2, and longer with a slower ratio or rate. The receiver stores
 the new firmware next to the running one, checks it, restarts and installs it. If the
 power fails during the installation, it starts again at the next power-on. There is no
 way back from a firmware that installs correctly but does not work; flash over SWD in
