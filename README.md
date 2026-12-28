@@ -244,15 +244,19 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 ## Choose your pilot and change the LEDs
 
-Press **LEDs**, choose a pilot, and the drone's LEDs get the pilot's color. Changes are refused while the drone is armed, like all others.
+Press **LEDs**, choose a season and a pilot, and the drone's LEDs get the pilot's color. Changes are refused while the drone is armed, like all others.
 
-<p align="center"><img src="docs/images/led-page.png" alt="The LED page with one pilot in the middle, the neighbors beside it, and the buttons on the right" width="480"></p>
+<p align="center">
+<img src="docs/images/led-page.png" alt="The LED page with the seasons on the left and the buttons on the right" width="400">
+<img src="docs/images/pilot-page.png" alt="A season: the drone in the pilot's colors on the left, the pilots on the right" width="400">
+</p>
 
 | To | Do this |
 |---|---|
-| see the next pilot | Swipe left or right, turn the wheel, or tap the one beside it |
-| choose this pilot | Tap the picture, or press the wheel. The frame turns yellow, then green |
-| get to the buttons with the wheel | **PAGE**, and once more to get back to the pilots |
+| choose a season | Tap it, or turn to it with the wheel and press |
+| see a pilot's colors | Tap the pilot, or turn the wheel. The drone on the left shows them |
+| see more pilots | Swipe up or down, or keep turning the wheel |
+| choose this pilot | Tap the pilot again, press the wheel, or press **Set color**. The frame turns yellow, then green |
 | switch the LEDs off or on | Press **LEDs ON** or **LEDs OFF**, which shows the state. They come back with their last color |
 | choose from all colors | **All colors**, see below |
 | set DRL's pilot mode | **Pilot mode ON** or **OFF**. It is saved, and the EC restarts |
@@ -268,21 +272,24 @@ The drone keeps the color, or that the LEDs are off, after a power cycle.
 
 The drone's EC confirms that it took a command, but the LEDs themselves never answer. If they did not change, press again.
 
-**Pictures of the pilots** are not included, because they are not ours to publish. Without one, the script shows a card with the name and the
-colors. To add your own, save each as a PNG of **176 x 189 pixels**, named after the pilot in small letters, in the season's folder on the SD card:
+### Add a season or a pilot
+
+You only add folders and pictures on the SD card. The script finds them when it starts:
 
 ```
-/SCRIPTS/RACEDECK/2025/amari.png
+/SCRIPTS/RACEDECK/2026/57 Red-Blue X/AlexFPV.png
+                  |    |             |
+                  |    |             the pilot's name, and the picture
+                  |    the color: its number, then any text
+                  the season
 ```
 
-**To add a season or change a color,** edit `SEASONS` at the top of `racedeck.lua`. A season is a name and a list of pilots, each with the
-number of a color. The seasons follow each other, and the script starts with the last one:
+- **The number counts, the text behind it is only for you.** [All numbers](docs/VTX_AND_EC.md#built-in-colors-and-patterns). A folder without a number of a color is left out.
+- **An empty season with a folder for every color** is in `radio-sd-card.zip` of the release, as `New season`. Copy it to `/SCRIPTS/RACEDECK/`, rename it to the year, and drop the pictures into the folders. Folders without pictures don't matter.
+- **Pictures** are best as PNG with **176 x 189 pixels**. Others are made to fit, but the radio's memory is small: large ones do not open, and the script then shows the colors instead.
+- The newest season comes first, and the pilots are in alphabetical order.
 
-```lua
-{ name = "2026",
-  { "Amari", color = 6 },
-},
-```
+The pictures of the pilots are not in this repository. To make the zip yourself, run `python tools/edgetx/make_sd_card.py radio-sd-card.zip`, with your folder of seasons behind it if you have one.
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
 

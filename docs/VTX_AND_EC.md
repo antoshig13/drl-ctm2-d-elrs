@@ -99,6 +99,7 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 | Pilot mode ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
 
 ![The LED page](images/led-page.png)
+![A season](images/pilot-page.png)
 ![All colors](images/color-page.png)
 
 - The console of the EC can do much more, for example kill the drone. So the receiver only sends the lines in this

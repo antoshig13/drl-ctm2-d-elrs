@@ -3,13 +3,14 @@
 
 usage: test_race_deck.py libvtx.so [folder for pictures of the screen [the SD card's SCRIPTS/RACEDECK folder]]
 
+Without that folder, the pilots of SEASONS are on the SD card, but their pictures cannot be read.
+
 Needs `pip install lupa pillow`.
 """
 import collections
 import ctypes
 import pathlib
 import random
-import re
 import sys
 
 import lupa
@@ -24,6 +25,18 @@ EVENTS = {name: number for number, name in enumerate(
      "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST", "EVT_TOUCH_SLIDE"), start=1)}
 BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xD0AC10, 0x2ECC71  # what the script makes of them with lcd.RGB
 LED_OFF = 0x1C1D22
+SD_FOLDER = "/SCRIPTS/RACEDECK/"
+SEASONS = {"2025": {"03 Red": ["ChrisM.png"], "06 White": ["Amari.png"], "07 White Half-Arm": ["Propsicle.png"],
+                    "10 Violet": ["MCKFPV.png"], "20 Blue": ["Headsup.png"], "33 Lime Green": ["Leviathann.png"],
+                    "34 Lime Green-White Half-Arm": ["MrChaus.png"], "35 Yellow": ["Killian.png"],
+                    "41 Orange": ["Pawelos.png"], "50 Hot Pink": ["Halowalker.png"],
+                    "56 Blue-Yellow X": ["Noical.png"], "57 Red-Blue X": ["AlexFPV.png"]}}
+
+
+def folders_on(path):
+    """A real folder in the form of SEASONS."""
+    return {season.name: {color.name: [file.name for file in color.iterdir()] for color in season.iterdir()}
+            for season in path.iterdir() if season.is_dir()}
 
 
 class FakeVtx(ctypes.Structure):
@@ -151,9 +164,10 @@ class Picture:
 class Radio(Screen):
     """The part of EdgeTX that the script uses. Anything else makes the script fail."""
 
-    def __init__(self, receiver, pictures=None, seasons=None):
+    def __init__(self, receiver, seasons=SEASONS, pictures=None):
         self.receiver = receiver
-        self.pictures = pictures  # what is in /SCRIPTS/RACEDECK/ on the SD card, None for no such folder
+        self.pictures = pictures  # the folder with real pictures, if there is one
+        self.sd_card = {"drone.png": None, "._drone.png": None, **seasons}
         self.opened = []
         self.lua = lupa.LuaRuntime(encoding="latin-1", unpack_returned_tuples=True)
         super().__init__(self.lua)
@@ -165,21 +179,36 @@ class Radio(Screen):
         for name, value in EVENTS.items():
             environment[name] = value
         environment.Bitmap = self.lua.table(open=self._open_picture, getSize=lambda picture: picture.size)
-        code = (TOOLS / "edgetx" / "racedeck.lua").read_text()
-        if seasons:
-            code = re.sub(r"(?s)(local SEASONS = \{).*?\n\}", rf"\1 {seasons} }}", code, count=1)
-        self.script = self.lua.execute(code)
+        environment.dir = self._dir
+        environment.fstat = self._fstat
+        self.script = self.lua.execute((TOOLS / "edgetx" / "racedeck.lua").read_text())
         self.script.init()
         self.event()
 
+    def _on_sd_card(self, path):
+        """A folder is a dictionary or a list, a file is None."""
+        assert path.startswith(SD_FOLDER)
+        place = self.sd_card
+        for name in filter(None, path.removeprefix(SD_FOLDER).split("/")):
+            if not isinstance(place, dict) or name not in place:
+                return None
+            place = place[name]
+        return place
+
+    def _dir(self, path):
+        names = iter([*(self._on_sd_card(path) or ())])
+        return lambda *_: next(names, None)
+
+    def _fstat(self, path):
+        return self.lua.table(size=0, attrib=0x20 if self._on_sd_card(path) is None else 0x10)
+
     def _open_picture(self, path):
-        assert path.startswith("/SCRIPTS/RACEDECK/")
         self.opened.append(path)
-        if path == "/SCRIPTS/RACEDECK/drone.png":
+        if path == SD_FOLDER + "drone.png":
             return Picture(TOOLS / "edgetx" / "drone.png")
         if self.pictures is None:
             return Picture(None)
-        return Picture(self.pictures / path.removeprefix("/SCRIPTS/RACEDECK/"))
+        return Picture(self.pictures / path.removeprefix(SD_FOLDER))
 
     def _push(self, frame_type, payload):
         if not self.receiver.is_crossfire:
@@ -226,8 +255,15 @@ class Radio(Screen):
         self.script.run(EVENTS["EVT_TOUCH_SLIDE"], self.lua.table(**{"x": 200, "y": 100, "swipe" + direction: True}))
         self.event()
 
-    def frame_of_the_pilot(self):
-        return next(item[5] for item in self.drawn if item[0] == "rectangle" and item[1:3] == (78, 34))
+    def pilots(self):
+        """The visible ones, with the color of the frame."""
+        frames, pilots = {}, {}
+        for item in self.drawn:
+            if item[0] == "rectangle" and item[3:5] == (75, 95):
+                frames[item[1] + 2, item[2] + 2] = item[5]
+            if item[0] == "text" and item[4] >> 29 & 1:
+                pilots[item[3]] = frames.get((item[1] - 35, item[2] - 76))
+        return pilots
 
     def selected(self):
         """The white frame comes right before the two triangles, the rectangle and the text of a button."""
@@ -242,8 +278,6 @@ class Radio(Screen):
         self.event()
 
     def turn_to(self, text):
-        if ("triangle", 28, 168, 52, 154, 52, 182, COLORS["WHITE"]) in self.drawn:
-            self.event("EVT_VIRTUAL_NEXT_PAGE")  # from the pilots to the buttons
         for _ in range(100):
             if self.selected() == text:
                 return
@@ -409,59 +443,86 @@ def take_line(radio, has_second=True):
 
 
 def test_pilots(library):
+    white = COLORS["WHITE"]
     radio = Radio(Receiver(library))
     radio.wait(12)
     radio.choose("LEDs")
-    assert radio.headline() == "Season 2025   1 / 12" and "Halowalker" in radio.texts()
-    assert radio.frame_of_the_pilot() == COLORS["WHITE"]
-    radio.swipe("Left")
-    assert radio.headline() == "Season 2025   2 / 12"
+    assert radio.headline() == "Seasons and LEDs" and radio.selected() == "2025"
     radio.event("EVT_VIRTUAL_ENTER")
     radio.event()
-    assert radio.frame_of_the_pilot() == WANTED
-    assert take_line(radio) == "led color 34"
-    assert radio.frame_of_the_pilot() == CONFIRMED
-
-    radio.swipe("Right")
-    assert radio.frame_of_the_pilot() == COLORS["WHITE"], "another pilot"
-    radio.event("EVT_VIRTUAL_PREV")  # past the first one
-    radio.event()
-    assert radio.headline() == "Season 2025   12 / 12"
-    for name, x in (("Halowalker", 300), ("Leviathann", 40)):  # tapping a neighbor
-        radio.event("EVT_TOUCH_TAP", (x, 100))
-        radio.event()
-        assert name in radio.message()
-    for _ in range(8):
-        radio.event("EVT_VIRTUAL_NEXT")
+    assert radio.headline() == "Season 2025   1 / 12"
+    assert radio.pilots() == {"AlexFPV": white, "Amari": None, "ChrisM": None,
+                              "Halowalker": None, "Headsup": None, "Killian": None}, "in alphabetical order"
+    assert radio.message().startswith("AlexFPV: Red/Blue X.")
+    radio.tap("Halowalker")
     radio.wait(6)
-    assert radio.message().startswith("Noical: Blue/Yellow X")
-    radio.event("EVT_TOUCH_TAP", (170, 100))
-    radio.event()
-    assert take_line(radio) == "led color 56"
+    assert radio.headline() == "Season 2025   4 / 12" and radio.pilots()["Halowalker"] == white
+    assert not radio.receiver.ec_lines, "the first tap only shows it"
+    radio.tap("Halowalker")
+    assert radio.pilots()["Halowalker"] == WANTED == radio.color_of("Set color") and radio.message() == "Sending"
+    assert take_line(radio) == "led color 50"
+    assert radio.pilots()["Halowalker"] == CONFIRMED == radio.color_of("Set color")
 
-    radio.event("EVT_VIRTUAL_NEXT_PAGE")  # from the pilots to the buttons, and back
+    for _ in range(3):  # the wheel moves the list
+        radio.event("EVT_VIRTUAL_NEXT")
     radio.event()
-    assert radio.selected() == "LEDs ON" and radio.message() == "Color of the LEDs: Blue/Yellow X"
+    assert radio.headline() == "Season 2025   7 / 12"
+    assert list(radio.pilots()) == ["Halowalker", "Headsup", "Killian", "Leviathann", "MCKFPV", "MrChaus"]
+    radio.swipe("Up")
+    assert list(radio.pilots()) == ["Leviathann", "MCKFPV", "MrChaus", "Noical", "Pawelos", "Propsicle"]
+    radio.tap("Propsicle")
+    radio.tap("Set color")
+    assert take_line(radio) == "led color 7"
+    radio.swipe("Down")
+    radio.swipe("Down")
+    assert "AlexFPV" in radio.pilots() and "Propsicle" not in radio.pilots()
     radio.event("EVT_VIRTUAL_PREV")
     radio.event()
-    assert radio.selected() == "Back"
+    assert "Propsicle" in radio.pilots(), "the wheel goes on where it was"
     radio.event("EVT_VIRTUAL_NEXT_PAGE")
-    radio.event("EVT_VIRTUAL_NEXT")
     radio.event()
-    assert radio.headline() == "Season 2025   9 / 12"
-    assert radio.event("EVT_VIRTUAL_EXIT") == 0
-    radio.event()
-    assert radio.headline() == "E3  5665 MHz  ON"
+    assert radio.selected() == "Set color"
+
+    radio.tap("Back")
+    assert radio.headline() == "Seasons and LEDs" and radio.message() == "Color of the LEDs: White Half-Arm"
+    radio.tap("2025")
+    assert radio.pilots()["Propsicle"] == CONFIRMED, "starts at the one that the LEDs have"
+    for headline in ("Seasons and LEDs", "E3  5665 MHz  ON"):
+        assert radio.event("EVT_VIRTUAL_EXIT") == 0
+        radio.event()
+        assert radio.headline() == headline
 
 
-def test_two_seasons(library):
-    radio = Radio(Receiver(library), seasons='{ name = "2025", { "One", color = 3 }, { "Two", color = 4 } },'
-                                             ' { name = "2026", { "Three", color = 5 } }')
+def test_folders_of_the_sd_card(library):
+    many = {str(year): {} for year in range(2010, 2022)}
+    radio = Radio(Receiver(library), {
+        **many,
+        "2026": {"60 whatever": ["Two.JPG", "._Two.JPG", "readme.txt", "One.png"], "3": ["Dots.in.name.png"],
+                 "67 dark": ["No.png"], "999": ["No.png"], "Red": ["No.png"], "1 file.txt": None, ".hidden": []},
+        "Empty": {}})
+    radio.wait(12)
     radio.tap("LEDs")
-    assert radio.headline() == "Season 2026   1 / 1", "starts with the newest"
-    for title in ("Season 2025   1 / 2", "Season 2025   2 / 2", "Season 2026   1 / 1"):
-        radio.swipe("Left")
-        assert radio.headline() == title
+    seasons = [text for text in radio.texts() if text in ("2026", "Empty", *many)]
+    assert seasons == ["Empty", "2026", "2021", "2020", "2019", "2018", "2017", "2016"], "the newest first, two columns"
+    radio.tap("2026")
+    assert list(radio.pilots()) == ["Dots.in.name", "One", "Two"]
+    radio.tap("Two")
+    assert radio.message().startswith("Two: Green/White X.")
+    radio.tap("Back")
+    radio.tap("Empty")
+    assert radio.headline() == "Season Empty   0 / 0" and radio.message() == "No pictures in Empty/<color>/"
+    assert "Set color" not in radio.texts() and radio.selected() == "Back"
+    radio.event("EVT_VIRTUAL_NEXT")
+    radio.event("EVT_VIRTUAL_ENTER")
+    radio.event()
+    assert radio.headline() == "Seasons and LEDs"
+    radio.swipe("Up")
+    assert "2010" in radio.texts() and "Empty" not in radio.texts()
+
+    radio = Radio(Receiver(library), {})
+    radio.wait(12)
+    radio.tap("LEDs")
+    assert radio.message() == "No seasons in /SCRIPTS/RACEDECK/" and radio.selected() == "LEDs ON"
 
 
 def test_color_page(library):
@@ -499,7 +560,7 @@ def test_color_page(library):
     assert radio.message().startswith("Purple.")
     assert radio.event("EVT_VIRTUAL_EXIT") == 0
     radio.event()
-    assert radio.headline().startswith("Season"), "back at the LEDs"
+    assert radio.headline() == "Seasons and LEDs"
 
     for color in range(3, 75):  # the receiver takes all that the script has
         if color != 67:
@@ -510,13 +571,15 @@ def test_color_page(library):
 def test_pictures_are_opened_once(library):
     radio = Radio(Receiver(library))
     radio.tap("LEDs")
+    radio.tap("2025")
     for _ in range(40):
         before = len(radio.opened)
         radio.event("EVT_VIRTUAL_NEXT")
         assert len(radio.opened) <= before + 1, "one at a time"
-        radio.event()
-        radio.event()
-    assert len(radio.opened) == 12 == len(set(radio.opened)) and "/SCRIPTS/RACEDECK/2025/mckfpv.png" in radio.opened
+        for _ in range(6):
+            radio.event()
+    assert len(radio.opened) == 13 == len(set(radio.opened)), "the drone and 12 pilots"
+    assert SD_FOLDER + "2025/10 Violet/MCKFPV.png" in radio.opened
 
 
 def test_drone_preview(library):
@@ -543,7 +606,7 @@ def test_drone_preview(library):
             if lit() not in seen:
                 seen.append(lit())
         assert sorted(seen) == sorted(looks), number
-    assert radio.opened.count("/SCRIPTS/RACEDECK/drone.png") == 1
+    assert radio.opened.count(SD_FOLDER + "drone.png") == 1
 
 
 def test_pilot_mode(library):
@@ -589,6 +652,7 @@ def test_led_steps_are_not_repeated(library):
         radio = Radio(Receiver(library, 30))
         radio.wait(15)
         radio.tap("LEDs")
+        radio.tap("2025")
         radio.event("EVT_VIRTUAL_ENTER")  # the first pilot
         is_confirmed = radio.wait(45, is_done(radio))
         colors = [line for line in radio.receiver.ec_lines if line.startswith("led color")]
@@ -666,7 +730,7 @@ def test_says_where_the_way_ends(library):
 
 
 def save_pictures(library, folder, pictures=None):
-    radio = Radio(Receiver(library), pictures)
+    radio = Radio(Receiver(library), folders_on(pictures) if pictures else SEASONS, pictures)
     radio.wait(6)
     radio.choose("5800")
     radio.wait(20, is_done(radio))
@@ -684,12 +748,18 @@ def save_pictures(library, folder, pictures=None):
     radio.tap("Pilot mode ON")
     radio.wait(20, is_done(radio))
     radio.wait(6)
-    for _ in range(7):
-        radio.swipe("Left")
+    radio.save_picture(folder / "led-page.png")
+    radio.tap("2025")
     radio.event("EVT_VIRTUAL_ENTER")
     radio.wait(20, is_done(radio))
+    radio.wait(6.3)
+    radio.save_picture(folder / "pilot-page.png")
+    radio.swipe("Up")
+    radio.tap("Noical")
+    radio.tap("Noical")
+    radio.wait(20, is_done(radio))
     radio.wait(6)
-    radio.save_picture(folder / "led-page.png")
+    radio.tap("Back")
     radio.tap("All colors")
     radio.wait(0.35)  # the other half of the pattern
     radio.save_picture(folder / "color-page.png")
@@ -700,7 +770,7 @@ def main():
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
                  test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
-                 test_two_seasons, test_color_page, test_drone_preview, test_pictures_are_opened_once,
+                 test_folders_of_the_sd_card, test_color_page, test_drone_preview, test_pictures_are_opened_once,
                  test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
                  test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])
