@@ -29,6 +29,9 @@ void board_init(void)
     {
         pin_make_output(led_pin((board_led_t)led), led_pin_level(false));
     }
+    /* Never leave these two floating: the VTX may stay off, and SBUS may lose its polarity. */
+    pin_make_output(PIN_VTX_OFF, false);
+    pin_make_output(PIN_FC_TX_INVERT, FC_TX_HAS_INVERTER != 0);
 }
 
 void board_set_led(board_led_t led, bool is_on)

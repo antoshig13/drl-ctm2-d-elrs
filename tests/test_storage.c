@@ -76,13 +76,12 @@ static void test_settings_survive_power_failure(void)
     }
 }
 
-/* The binding must not get lost when a receiver with firmware 1.0.3 is updated. */
-static void test_settings_of_old_firmware(void)
+/* The binding must not get lost when a receiver with older firmware is updated. */
+static void check_settings_of_old_firmware(uint32_t magic, uint32_t old_size)
 {
-    const uint32_t old_size = offsetof(settings_t, configured_fc_protocol);
     const settings_t old = settings_number(1234);
     const settings_t new = settings_number(1235);
-    uint32_t record[16] = {0x31535243U, 7};
+    uint32_t record[16] = {magic, 7};
 
     memcpy(&record[3], &old, old_size);
     record[2] = crc32_update(crc32_update(0, (const uint8_t *)&record[1], 4), (const uint8_t *)&record[3], old_size);
@@ -93,6 +92,12 @@ static void test_settings_of_old_firmware(void)
     CHECK(are_equal(old, settings_load(&DEFAULTS)));
     CHECK(settings_save(&new));
     CHECK(are_equal(new, settings_load(&DEFAULTS)));
+}
+
+static void test_settings_of_old_firmware(void)
+{
+    check_settings_of_old_firmware(0x31535243U, 17); /* up to 1.0.3 */
+    check_settings_of_old_firmware(0x32535243U, 18); /* up to 1.0.6 */
 }
 
 /* ---------------------------------------------------------------- updates */
@@ -111,7 +116,7 @@ static struct
 static void on_reply(const uint8_t *frame)
 {
     CHECK(crsf_frame_is_valid(frame, CRSF_MAX_FRAME_SIZE));
-    CHECK_EQUAL(CRSF_TYPE_FIRMWARE_UPDATE, frame[CRSF_OFFSET_TYPE]);
+    CHECK_EQUAL(CRSF_TYPE_PRIVATE, frame[CRSF_OFFSET_TYPE]);
     CHECK_EQUAL(CRSF_ADDRESS_LUA_SCRIPT, frame[CRSF_OFFSET_DESTINATION]);
     const uint8_t *payload = &frame[CRSF_OFFSET_EXTENDED_PAYLOAD];
     CHECK_EQUAL(0x80, payload[0]);
@@ -125,7 +130,7 @@ static void request(const uint8_t *payload, uint8_t length, bool is_armed)
 {
     uint8_t frame[CRSF_MAX_FRAME_SIZE];
 
-    crsf_frame_build_extended(frame, CRSF_TYPE_FIRMWARE_UPDATE, CRSF_ADDRESS_RECEIVER, CRSF_ADDRESS_LUA_SCRIPT,
+    crsf_frame_build_extended(frame, CRSF_TYPE_PRIVATE, CRSF_ADDRESS_RECEIVER, CRSF_ADDRESS_LUA_SCRIPT,
                               payload, length);
     firmware_update_handle(frame, is_armed, on_reply);
 }

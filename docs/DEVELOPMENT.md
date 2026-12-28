@@ -55,19 +55,16 @@ or with J-Link Commander: `connect` (device `MK22FN512xxx12`, SWD), then
 The flash configuration field keeps the chip unlocked. If the chip holds old firmware
 that is locked, do a mass erase first (`pyocd erase --chip --target k22f`).
 
-`firmware/` keeps released versions under their own names. After a change, raise the
+`firmware/` holds the current version. After a change, raise the
 number in `config/firmware_version.h`, build, and run `python tools/release.py Debug`
-(or `Release`, or nothing after `make`) to add your build.
+(or `Release`, or nothing after `make`) to add your build,
+and delete the old file.
 
 | Version | What changed |
 |---|---|
-| 1.0.6 | **Baseline, works on the real board.** Corrects the internal clock with the radio's 32 MHz clock at PTA18, connects faster. |
-| 1.0.5 | Starts 2 seconds faster. Holds the link without the crystal at 25 Hz too. The red light no longer blinks. |
-| 1.0.4 | **Earlier baseline, works on the real board.** SBUS to the flight controller instead of CRSF. Diagnostics of the answers to the radio. |
-| 1.0.3 | No more restart every 2 seconds. Receives packets even if the radio's interrupt pin does not work. |
-| 1.0.2 | Works without the crystal, diagnostics over SWD. Restarts every 2 seconds. |
-| 1.0.1 | LED colors corrected, safe update image. Not kept as a file. Restarts every 2 seconds. |
-| 1.0.0 | First version. Restarts every 2 seconds. |
+| 1.2.0 | Channel changes work on the real board. [Known problems](../README.md#what-you-need) with VTX off, LED speed and brightness. Adds the LEDs and the pilot mode from the radio's script and the debug console, through the EC. |
+
+Only the current version is kept here. Older ones are in the git history.
 
 Never flash a file named `_ota.bin` or `over-the-air-only.bin` over SWD. It is only for updates over the air and
 does not start from address 0.
@@ -75,7 +72,7 @@ does not start from address 0.
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
 probably keeps resetting. This erases everything, the binding included, and flashes again:
 
-    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.0.6.hex
+    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.2.0.hex
 
 It needs the probe's reset wire on nRESET. Without one, connect nRESET to GND by hand and
 remove that wire when the script says so.
@@ -106,7 +103,7 @@ error against the radio's 32 MHz oscillator, which also reaches PTA18 (ball H2).
 that oscillator on and off, so nothing runs from it: without it the receiver measures its clock
 against the transmitter's packets. `read_diagnostics.py` below shows whether PTA18 is used.
 
-The debug console (PTC4, 115200 8N1) prints the same in words.
+The debug console (PTC4, 115200 8N1) prints the same in words. It takes commands on PTC3, try `help`.
 
 If it does not bind, watch what the receiver hears over SWD and press *Bind* meanwhile:
 
@@ -124,7 +121,8 @@ and *SBUS*. Leave `serialrx_inverted` off. SBUS carries no telemetry to the radi
 For **CRSF**, change *Protocol* on the receiver's page in the radio's ELRS script (*Other
 Devices*), or `USER_FC_PROTOCOL`, and select *CRSF* with telemetry on in Betaflight. The
 firmware compensates for the inverter, so `serialrx_inverted` stays off here too. For the
-opposite direction it tries both polarities until it understands the telemetry.
+opposite direction it tries both polarities until it understands the telemetry. The EC link
+needs the same UART and only works with SBUS.
 
 If you bypass the inverter, set `FC_TX_HAS_INVERTER` to 0 in `board/board_pins.h`.
 
@@ -165,12 +163,12 @@ that case.
 | `source/link/` | connection logic: search, timing, telemetry, binding |
 | `source/crsf/` | CRSF frames, routing, the pages in the radio's ELRS script |
 | `source/fc/` | the flight controller port |
+| `source/ec/` | the link to the EC, DRL's Dan protocol, LEDs and pilot mode |
+| `source/vtx/` | VTX control and where its commands come from |
 | `source/drivers/` | SX1262 and MK22 hardware |
 | `source/storage/`, `source/update/` | settings, over-the-air updates |
 | `source/receiver_app.c` | connects all of the above |
 | `tests/` | tests that run on a computer |
-
-VTX control (UART2) is a work in progress and not in 1.0.6.
 
 Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
 
@@ -179,6 +177,7 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
     make test                                  # needs only gcc
     make -C tests ELRS=<ExpressLRS clone>      # compares with the original code
     make -C tests uploaders                    # needs: pip install lupa
+    make -C tests vtx-script                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 
 ## Licence

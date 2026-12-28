@@ -24,6 +24,9 @@ typedef struct
     int8_t telemetry_power_dbm;
     elrs_uid_t phrase_uid; /* UID of the compiled-in binding phrase at the time of saving */
     uint8_t configured_fc_protocol; /* the compiled-in fc_protocol_t at the time of saving */
+    uint16_t vtx_frequency_mhz; /* 0 when none was chosen */
+    uint8_t vtx_power_level;    /* 0 when none was chosen */
+    uint8_t unused;             /* zero; avoids padding, which would make equal settings differ */
 } settings_t;
 
 /* Returns the given defaults when nothing valid is stored. */

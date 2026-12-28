@@ -31,9 +31,9 @@ void crsf_router_from_transmitter(const uint8_t *frame)
 {
     const bool is_for_receiver = is_addressed_to(frame, CRSF_ADDRESS_RECEIVER);
 
-    if (is_for_receiver && frame[CRSF_OFFSET_TYPE] == CRSF_TYPE_FIRMWARE_UPDATE)
+    if (is_for_receiver && frame[CRSF_OFFSET_TYPE] == CRSF_TYPE_PRIVATE)
     {
-        router_outputs.on_firmware_update(frame);
+        router_outputs.on_private_frame(frame);
         return;
     }
     if (is_for_receiver || is_addressed_to(frame, CRSF_ADDRESS_BROADCAST))

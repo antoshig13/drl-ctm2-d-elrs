@@ -31,6 +31,11 @@ void fc_uart_open(const fc_uart_config_t *config)
     is_receive_inverted = config->is_inverted;
 }
 
+void fc_uart_listen(const fc_uart_config_t *config)
+{
+    is_receive_inverted = config->is_inverted;
+}
+
 bool fc_uart_write(const uint8_t *data, uint8_t length)
 {
     memcpy(uart_sent, data, length);
@@ -266,7 +271,7 @@ static void test_routing(void)
     uint8_t queued[CRSF_MAX_FRAME_SIZE];
 
     reset();
-    from_radio(CRSF_TYPE_FIRMWARE_UPDATE, CRSF_ADDRESS_RECEIVER, (const uint8_t[]){4}, 1);
+    from_radio(CRSF_TYPE_PRIVATE, CRSF_ADDRESS_RECEIVER, (const uint8_t[]){4}, 1);
     CHECK_EQUAL(1, update_frame_count);
     CHECK_EQUAL(0, fc_frame_count);
     from_radio(CRSF_TYPE_MSP_REQUEST, CRSF_ADDRESS_FLIGHT_CONTROLLER, (const uint8_t[]){0x30, 0, 1}, 3);

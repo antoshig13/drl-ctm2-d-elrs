@@ -32,6 +32,7 @@ void HardFault_Handler(void) DEFAULT_TO_RESTART;
 void SysTick_Handler(void) DEFAULT_TO_RESTART;
 void LPUART0_IRQHandler(void) DEFAULT_TO_RESTART;
 void UART0_RX_TX_IRQHandler(void) DEFAULT_TO_RESTART;
+void UART2_RX_TX_IRQHandler(void) DEFAULT_TO_RESTART;
 void PIT2_IRQHandler(void) DEFAULT_TO_RESTART;
 void PORTD_IRQHandler(void) DEFAULT_TO_RESTART;
 
@@ -50,6 +51,7 @@ const handler_t APPLICATION_VECTORS[SYSTEM_VECTORS + INTERRUPT_VECTORS] = {
     VECTOR(SysTick_IRQn) = SysTick_Handler,
     VECTOR(LPUART0_IRQn) = LPUART0_IRQHandler,
     VECTOR(UART0_RX_TX_IRQn) = UART0_RX_TX_IRQHandler,
+    VECTOR(UART2_RX_TX_IRQn) = UART2_RX_TX_IRQHandler,
     VECTOR(PIT2_IRQn) = PIT2_IRQHandler,
     VECTOR(PORTD_IRQn) = PORTD_IRQHandler,
 };

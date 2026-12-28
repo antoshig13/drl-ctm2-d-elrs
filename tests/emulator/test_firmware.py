@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Runs the complete firmware with a simulated ELRS transmitter: bind, fly, update over the air.
 
-usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|poll|update
+usage: test_firmware.py firmware.bin firmware_ota.bin libelrs_upstream.so fly|hybrid|poll|reference|update
 """
+import pathlib
+import re
 import struct
 import sys
 import zlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from dan_frames import dan_frame, split_dan_frames
 from mk22_emulator import Mk22
 from sx1262_model import Sx1262
 from transmitter import RATE_50HZ, RATE_100HZ, Transmitter
@@ -86,6 +91,12 @@ def power_cycle(bench):
     bench.radio.__init__(bench.radio.is_dio1_connected)
 
 
+def test_drives_the_control_pins(bench):
+    bench.run_us(SECOND // 20)
+    assert bench.device.driven_level(2, 2) == 0, "PTC2 low lets the VTX run"
+    assert bench.device.driven_level(3, 5) == 1, "PTD5 high makes the chip in the SBUS line invert"
+
+
 def test_starts_and_binds(bench):
     bench.run_us(SECOND // 4, until=lambda: bench.radio.state == "receiving")
     assert bench.radio.state == "receiving", bench.console()
@@ -130,6 +141,189 @@ def test_sbus_reaches_the_flight_controller(bench):
     assert all(frame[0] == 0x0F and frame[23:] == b"\x00\x00" for frame in frames)
     for expected, received in zip(CHANNELS[:12], unpack_channels(frames[-1][1:23])):
         assert abs(expected - received) <= 13
+
+
+def test_reports_to_the_ec(bench):
+    register = bench.device.registers
+    divider = (register[0x4006A000] & 0x1F) << 8 | register[0x4006A001]
+    baud = CORE_HZ / 16 / (divider + (register[0x4006A00A] & 0x1F) / 32)
+    assert abs(baud / 115200 - 1) < 0.005, f"{baud} baud"
+
+    for arm_channel, flags in ((191, 0x04C1), (1792, 0x04C3), (191, 0x04C1)):
+        bench.transmitter.channels = CHANNELS[:4] + [arm_channel] + CHANNELS[5:]
+        bench.run_us(SECOND // 2)
+        split_dan_frames(bench.device.ec_output)
+        bench.device.ec_output.clear()
+        bench.run_us(3 * SECOND)
+        frames = split_dan_frames(bench.device.ec_output)
+        assert 3 <= len(frames) <= 4, f"{len(frames)} reports in 3 s"
+        for opcode, destination, source, payload in frames:
+            assert (opcode, destination, source) == (0x21, 0x40, 0x10)
+            assert struct.unpack("<HBBb", payload) == (flags, 0, payload[3], -70) and payload[3] >= 99, payload.hex()
+    assert not bench.device.gpio[1] >> 19 & 1, "PTB19 is low when nothing is sent"
+
+    bench.device.ec_output.clear()
+    bench.device.fc_input += dan_frame(0xC4, 0x10, 0x40, [0xDA])  # dan_ping
+    bench.run_us(SECOND // 10)
+    assert (0xC5, 0x40, 0x10, b"\xda") in split_dan_frames(bench.device.ec_output)
+
+
+def test_battery_voltage_of_the_ec_reaches_the_radio(bench):
+    telemetry = bytes([4, 1]) + bytes(8) + struct.pack("<HhhhhB", 168, 0, 0, 0, 0, 30)
+    bench.transmitter.messages.clear()
+    for _ in range(50):
+        bench.device.fc_input += dan_frame(0x22, 0x10, 0x40, telemetry)
+        bench.run_us(60_000)
+    battery = crsf_frame(TYPE_BATTERY, [0, 168, 0, 0, 0, 0, 0, 0])
+    assert any(message.startswith(battery) for message in bench.transmitter.messages)
+
+
+class EcConsole:
+    """The EC takes lines for its console and acknowledges them, but does not say what came out of them."""
+
+    LINE, ACKNOWLEDGE = 0xCE, 0x01
+
+    def __init__(self, device):
+        self.device = device
+        self.lines = []
+        self.answered_count = len(split_dan_frames(device.ec_output))
+
+    def answer(self):
+        frames = split_dan_frames(self.device.ec_output)
+        for opcode, _, source, payload in frames[self.answered_count :]:
+            if opcode == self.LINE:
+                self.lines.append(payload[2:-1].decode())
+                self.device.fc_input += dan_frame(self.ACKNOWLEDGE, source, 0x40, [0, source, opcode])
+        self.answered_count = len(frames)
+
+
+def test_leds_and_pilot_mode(bench):
+    def run_until(condition):
+        for _ in range(500):
+            bench.run_us(SECOND // 50)
+            ec.answer()
+            if condition():
+                return
+        raise AssertionError(f"{bench.console()} {ec.lines}")
+
+    ec = EcConsole(bench.device)
+    for command, line in ((b"led next\r", "led advance"), (b"led color 3\r", "led color 3"),
+                          (b"led brightness 50\r", "led brightness 50"),
+                          (b"led pattern 3 2 50 30\r", "led parameters 3 2 50 30"),
+                          (b"pilot on\r", "set pilot_mode 1"), (b"pilot off\r", "set pilot_mode 0")):
+        bench.device.console.clear()
+        bench.device.console_input += command
+        run_until(lambda: "ec: the EC took it" in bench.console())
+        assert ec.lines == [line]
+        ec.lines.clear()
+    for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
+                            (b"led pattern 1 2 3 0\r", "out of range")):
+        bench.device.console.clear()
+        bench.device.console_input += command
+        run_until(lambda: answer in bench.console())
+
+    bench.transmitter.messages.clear()
+    bench.transmitter.send(update_request(struct.pack("<BBB4B", 0x12, 7, 2, 5, 0, 0, 0)))
+    result = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x91, 7, 0])
+    run_until(lambda: any(message.startswith(result) for message in bench.transmitter.messages))
+    assert ec.lines == ["led color 5"]
+
+
+class Vtx:
+    """The few answers of the VTX that a change needs."""
+
+    def __init__(self, device):
+        self.device = device
+        self.commands = []
+        self.type = b"vTX"
+        self.synthesizer = b"0x35000076"
+        self.power = b"3900.000 6100.000 2"
+
+    def answer(self):
+        assert self.device.driven_level(2, 2) == 0, "PTC2 has to stay low, or the VTX is off"
+        *lines, rest = bytes(self.device.vtx_output).split(b"\r\n")
+        self.device.vtx_output[:] = rest
+        for line in lines:
+            self.commands.append(line.decode())
+            word, _, argument = line.partition(b" ")
+            if word == b"wr_ut":
+                self.type = argument
+            elif word == b"wr_synth":
+                self.synthesizer = argument.removeprefix(b"6 ")
+            elif word == b"wr_pwr_lvl_tbl":
+                self.power = b"3900.000 6100.000 " + argument[-1:]
+                continue  # the only one without an answer
+            answers = {b"rd_ut": self.type, b"rd_ld": b"2", b"rd_gpio": b"0xDC36" if self.type == b"vTX" else b"0x1C36",
+                       b"rd_synth": self.synthesizer, b"rd_pwr_lvl_tbl": self.power, b"rd_freq": b"5665.000000 1.234000"}
+            self.device.vtx_input += answers.get(word, b"ACK") + b"\n"
+
+
+def wait_for_vtx(bench, vtx, text, limit_s=10):
+    for _ in range(limit_s * 50):
+        bench.run_us(SECOND // 50)
+        vtx.answer()
+        if text in bench.console():
+            return
+    raise AssertionError(f"{bench.console()} {vtx.commands}")
+
+
+def test_vtx_control(bench):
+    vtx = Vtx(bench.device)
+    bench.device.console.clear()
+    bench.device.console_input += b"vtx R1\r"
+    wait_for_vtx(bench, vtx, "vtx: on, 5658 MHz R1, confirmed, output on")
+    assert "set_freq 5658" in vtx.commands
+
+    bench.device.console.clear()
+    bench.transmitter.messages.clear()
+    bench.transmitter.send(update_request(struct.pack("<BBBHBB", 0x11, 1, 1, 5800, 0, 0)))
+    wait_for_vtx(bench, vtx, "vtx: on, 5800 MHz F4, confirmed, output on")
+    bench.run_us(3 * SECOND)
+    status = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x90, 1, 0, 2 | 4 | 8 | 16, 5800 & 0xFF, 5800 >> 8, 0x30])
+    assert any(message.startswith(status) for message in bench.transmitter.messages), "the radio gets to know"
+
+    vtx.commands.clear()
+    bench.device.console.clear()
+    for value in (191, 1792):  # the 6-position switch
+        bench.transmitter.channels = CHANNELS[:4] + [191] + CHANNELS[5:11] + [value] + CHANNELS[12:]
+        bench.run_us(2 * SECOND)
+    wait_for_vtx(bench, vtx, "vtx: on, 5917 MHz R8, confirmed")
+
+    vtx.commands.clear()
+    bench.transmitter.channels[4] = 1792  # armed
+    bench.run_us(SECOND)
+    bench.device.console_input += b"vtx off\r"
+    wait_for_vtx(bench, vtx, "refused, disarm first")
+    bench.transmitter.channels[4] = 191
+    bench.run_us(SECOND)
+    assert not any(command.startswith(("set", "wr")) for command in vtx.commands), vtx.commands
+
+
+def test_vtx_setup_survives_a_restart(bench):
+    bench.transmitter = None
+    bench.device.console.clear()
+    power_cycle(bench)
+    bench.device.vtx_output.clear()
+    vtx = Vtx(bench.device)
+    wait_for_vtx(bench, vtx, "5917 MHz R8, confirmed")
+    assert "set_freq 5917" in vtx.commands
+
+
+def test_lost_link_while_armed(bench):
+    """SBUS stops, which is the failsafe, and the EC does not hear "armed" any more."""
+    bench.connect_transmitter(RATE_100HZ)
+    bench.transmitter.switch_on(bench.device.now_us)
+    bench.run_us(25 * SECOND, until=lambda: "connected" in bench.console())
+    bench.transmitter.channels = CHANNELS
+    bench.run_us(2 * SECOND)
+    bench.transmitter = None
+    bench.run_us(6 * SECOND)
+    bench.device.fc_output.clear()
+    bench.device.ec_output.clear()
+    bench.run_us(3 * SECOND)
+    assert not bench.device.fc_output, "channels without a link"
+    frames = split_dan_frames(bench.device.ec_output)
+    assert frames and all(payload[:2] == b"\x48\x00" for *_, payload in frames), frames
 
 
 def test_red_led_is_off(bench):
@@ -179,7 +373,7 @@ def update_request(payload):
 
 def test_update_over_the_air(bench, ota_image):
     """Sends a changed image, waits for the restart and finds the new version running."""
-    image = ota_image.replace(b"firmware 1.0.6", b"firmware 9.9.9")
+    image = re.sub(rb"firmware \d\.\d\.\d", b"firmware 9.9.9", ota_image)
     assert image != ota_image
     bench.transmitter.telemetry_ratio = 2
     bench.transmitter.channels[4] = 191  # disarmed
@@ -213,7 +407,20 @@ def test_reports_a_missing_radio(firmware):
     assert device.is_led_on(1, 16), "the red LED"
 
 
+HYBRID_TESTS = (
+    test_drives_the_control_pins,
+    test_starts_and_binds,
+    test_connects_after_restart,
+    test_reports_to_the_ec,
+    test_battery_voltage_of_the_ec_reaches_the_radio,
+    test_leds_and_pilot_mode,
+    test_vtx_control,
+    test_vtx_setup_survives_a_restart,
+    test_lost_link_while_armed,
+)
+
 FLIGHT_TESTS = (
+    test_drives_the_control_pins,
     test_starts_and_binds,
     test_connects_after_restart,
     test_sbus_reaches_the_flight_controller,
@@ -240,6 +447,8 @@ def main():
     if sys.argv[4] == "fly":
         run(firmware, test_reports_a_missing_radio)
         run(bench, *FLIGHT_TESTS)
+    elif sys.argv[4] == "hybrid":
+        run(bench, *HYBRID_TESTS)
     elif sys.argv[4] == "poll":
         run(Bench(firmware, sys.argv[3], is_dio1_connected=False, has_crystal=False), *FLIGHT_TESTS)
     elif sys.argv[4] == "reference":

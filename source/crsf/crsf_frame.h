@@ -44,7 +44,7 @@ typedef enum
     CRSF_TYPE_MSP_REQUEST = 0x7A,
     CRSF_TYPE_MSP_RESPONSE = 0x7B,
     CRSF_TYPE_MSP_WRITE = 0x7C,
-    CRSF_TYPE_FIRMWARE_UPDATE = 0x7E, /* private to this firmware */
+    CRSF_TYPE_PRIVATE = 0x7E, /* updates, VTX and EC control of this firmware */
     CRSF_TYPE_ARDUPILOT = 0x80,
 } crsf_type_t;
 

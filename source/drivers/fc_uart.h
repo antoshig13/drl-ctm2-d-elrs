@@ -21,7 +21,11 @@ typedef struct
     bool is_inverted; /* signal polarity at the flight controller */
 } fc_uart_config_t;
 
+/* Opens the direction to the flight controller. */
 void fc_uart_open(const fc_uart_config_t *config);
+
+/* Opens the other direction as well. UART0 is free for the EC without it. */
+void fc_uart_listen(const fc_uart_config_t *config);
 
 /*
  * Queues all bytes or, when there is no room, none. May be called from the main
