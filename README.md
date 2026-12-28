@@ -200,8 +200,9 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 1. Copy [`tools/edgetx/racedeck.lua`](tools/edgetx/racedeck.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card.
    - **Replacing an older copy?** Also delete `racedeck.luac` there. The radio makes that file itself, and can keep starting the old script from it.
    - **Coming from an older version?** Delete `ctmvtx.lua`, `ctmvtx.luac`, `ctmupd.lua` and `ctmupd.luac`, and rename the folder `/SCRIPTS/CTMVTX/` to `/SCRIPTS/RACEDECK/`.
-2. Switch the drone and the radio on, and wait for the steady green LED.
-3. On the radio, open **SYS > Tools > DRL Race Deck**.
+2. Create the folder `/SCRIPTS/RACEDECK/` and copy [`tools/edgetx/drone.png`](tools/edgetx/drone.png) into it. This is the drone on the page with all colors.
+3. Switch the drone and the radio on, and wait for the steady green LED.
+4. On the radio, open **SYS > Tools > DRL Race Deck**.
 
 After a few seconds, the top line shows the current frequency of the VTX.
 
@@ -294,9 +295,11 @@ number of a color. The seasons follow each other, and the script starts with the
 1. Take the propellers off, and plug in the drone's battery.
 2. Copy [`tools/edgetx/pitstop.lua`](tools/edgetx/pitstop.lua) and [`firmware/ctm_rx.bin`](firmware/ctm_rx.bin) to `/SCRIPTS/TOOLS/` on the SD card. Delete an old `pitstop.luac` there.
 3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
-4. Disarm, keep the radio close, and start **SYS > Tools > DRL OTA Pit Stop**.
+4. Disarm, keep the radio close, start **SYS > Tools > DRL OTA Pit Stop**, and press **ENTER**.
 
 The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
+
+**Just want to see the flight?** Before you press ENTER, tap the checkered gate three times quickly. This plays a demo of 15 seconds that sends nothing. It needs no drone and no `ctm_rx.bin`.
 
 > `ctm_rx.bin` is only for updates over the air. Never flash it with a debug probe.
 

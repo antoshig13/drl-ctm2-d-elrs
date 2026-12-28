@@ -4,7 +4,10 @@
 --
 -- Copy this file and elrs-rx-mk22_ota.bin (renamed to ctm_rx.bin) to
 -- /SCRIPTS/TOOLS/ on the SD card, connect to the receiver, disarm, and start
--- "DRL OTA Pit Stop" from the Tools page.
+-- "DRL OTA Pit Stop" from the Tools page. ENTER starts the update.
+--
+-- Three quick taps on the checkered gate play a demo: the same flight in 15 seconds, without a
+-- file, a receiver or anything being sent.
 
 local IMAGE_PATH = "/SCRIPTS/TOOLS/ctm_rx.bin"
 
@@ -29,6 +32,9 @@ local CHECKSUM_BYTES_PER_RUN = 384
 local REPEAT_AFTER = 200      -- in units of 10 ms, like getTime()
 local GIVE_UP_AFTER = 3000
 local ASSUME_RESTARTED_AFTER = 1000
+local DEMO_LASTS = 1500
+local TAPS_FOR_DEMO = 3
+local NEXT_TAP_WITHIN = 100
 
 local file
 local imageSize = 0
@@ -44,6 +50,10 @@ local lastAnswerTime = 0
 local finishSince
 local isFinished = false
 local isDone = false           -- finished, and it worked
+
+local demoSince               -- when the demo has started, nil without one
+local gateTaps = 0
+local lastTapTime = 0
 
 -- ------------------------------------------------------------------- helpers
 
@@ -156,6 +166,14 @@ local function readFile()
     lastRequestTime = 0
     step = begin
   end
+end
+
+local function waitForStart()
+  message = "Ready to update the receiver"
+end
+
+local function isRunning()
+  return step ~= waitForStart and not isFinished
 end
 
 -- ------------------------------------------------------------------- answers
@@ -297,8 +315,7 @@ local function drawGate(gate, isPassed)
 end
 
 -- The drone from above, turned to where it flies.
-local function drawDrone(x, y, heading)
-  local LED = isDone and GREEN or CYAN
+local function drawDrone(x, y, heading, LED)
   for arm = 0, 3 do
     local angle = heading + math.pi / 4 + arm * math.pi / 2
     local right, down = math.cos(angle), math.sin(angle)
@@ -314,8 +331,7 @@ local function drawDrone(x, y, heading)
   lcd.drawFilledCircle(round(x + right * 9), round(y + down * 9), 2, RED)
 end
 
-local function drawCourse()
-  local progress = isDone and 1 or imageSize > 0 and step ~= readFile and confirmedBlocks / blockCount() or 0
+local function drawCourse(progress, isThrough)
   local position = 1 + progress * (#track - 1)
   local index = math.min(math.floor(position), #track - 1)
   local here, ahead = track[index], track[index + 1]
@@ -331,13 +347,35 @@ local function drawCourse()
       drawGate(COURSE[i], position > (i - 1) * STEPS + 1)
     end
   end
-  if isDone then
+  if isThrough then
     drawGate(COURSE[#COURSE], true)
   end
-  drawDrone(x, y, heading)
+  drawDrone(x, y, heading, isThrough and GREEN or CYAN)
 end
 
+local function demoProgress()
+  return math.min((getTime() - demoSince) / DEMO_LASTS, 1)
+end
+
+-- Of the update or of the demo: from 0 to 1, whether it is through the finish, a headline, and
+-- the texts at the bottom.
+local function describe()
+  if demoSince then
+    local progress = demoProgress()
+    local text = progress < 1 and string.format("Demo %d %%", math.floor(100 * progress)) or "Demo finished"
+    return progress, progress == 1, "DEMO, nothing is sent", text, "RTN: end the demo"
+  elseif step == waitForStart then
+    return 0, false, "RX firmware updater", message, "ENTER: start"
+  end
+  local progress = isDone and 1 or imageSize > 0 and step ~= readFile and confirmedBlocks / blockCount() or 0
+  return progress, isDone, "RX firmware updater", message, isFinished and "Press RTN" or "Keep the power on"
+end
+
+-- The button at the bottom right, on radios with a touch screen.
+local START = { x = 336, y = 239, w = 140, h = 30 }
+
 local function drawOnBigScreen()
+  local progress, isThrough, headline, text, hint = describe()
   lcd.clear(BACKGROUND)
   lcd.drawFilledRectangle(272, 0, LCD_W - 272, 32, DARK_RED)
   lcd.drawFilledTriangle(272, 0, 272, 31, 258, 31, DARK_RED)
@@ -345,18 +383,69 @@ local function drawOnBigScreen()
   lcd.drawFilledTriangle(256, 0, 257, 31, 242, 31, STRIPE)
   lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
   lcd.drawText(32, 6, "DRL OTA Pit Stop", BOLD + WHITE)
-  lcd.drawText(LCD_W - 8, 6, "RX firmware updater", RIGHT + WHITE)
-  drawCourse()
+  lcd.drawText(LCD_W - 8, 6, headline, RIGHT + WHITE)
+  drawCourse(progress, isThrough)
   lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
-  lcd.drawText(30, 244, message, WHITE)
-  lcd.drawText(LCD_W - 8, 244, isFinished and "Press RTN" or "Keep the power on", RIGHT + WHITE)
+  lcd.drawText(30, 244, text, WHITE)
+  if step == waitForStart and not isFinished and not demoSince then
+    lcd.drawFilledRectangle(START.x, START.y, START.w, START.h, DARK_RED)
+    lcd.drawText(START.x + 70, 244, hint, CENTER + WHITE)
+  else
+    lcd.drawText(LCD_W - 8, 244, hint, RIGHT + WHITE)
+  end
 end
 
 local function drawOnSmallScreen()
+  local hint = isFinished and "Press EXIT" or step == waitForStart and "Press ENTER to start" or "Keep the power on"
   lcd.clear()
   lcd.drawText(2, 2, "RX firmware updater", 0)
   lcd.drawText(2, 24, message, 0)
-  lcd.drawText(2, 46, isFinished and "Press EXIT" or "Keep the power on", 0)
+  lcd.drawText(2, 46, hint, 0)
+end
+
+-- ------------------------------------------------------------------- input
+
+-- Three quick taps on the finish. Not while an update runs.
+local function tapFinish()
+  local now = getTime()
+  gateTaps = now - lastTapTime <= NEXT_TAP_WITHIN and gateTaps + 1 or 1
+  lastTapTime = now
+  if gateTaps == TAPS_FOR_DEMO then
+    gateTaps = 0
+    demoSince = now
+  end
+end
+
+local function isAtFinish(x, y)
+  local gate = COURSE[#COURSE]
+  return math.abs(x - gate[1]) <= gate.size + 6 and math.abs(y - gate[2]) <= gate.size + 6
+end
+
+-- Returns true to leave the script.
+local function handleEvent(event, touchState)
+  local isTap = event ~= nil and event ~= 0 and event == EVT_TOUCH_TAP and touchState
+  if event == EVT_VIRTUAL_EXIT then
+    if demoSince then
+      demoSince = nil
+      return false
+    end
+    if not isFinished then
+      stop("")
+    end
+    return true
+  elseif isRunning() then
+    return false
+  elseif isTap and isAtFinish(touchState.x, touchState.y) then
+    tapFinish()
+    return false
+  elseif not demoSince and step == waitForStart and not isFinished
+      and (event == EVT_VIRTUAL_ENTER or (isTap and touchState.x >= START.x and touchState.y >= START.y)) then
+    step = readFile
+  end
+  if isTap then
+    gateTaps = 0 -- somewhere else
+  end
+  return false
 end
 
 -- ------------------------------------------------------------------- EdgeTX
@@ -366,32 +455,29 @@ local function init()
   makeTrack()
   file = io.open(IMAGE_PATH, "r")
   if file then
-    step = readFile
+    step = waitForStart
   else
     stop("Missing " .. IMAGE_PATH)
   end
 end
 
-local function run(event)
-  if not isFinished then
+local function run(event, touchState)
+  if isRunning() then
     readAnswers()
   end
   if not isFinished then
     step()
   end
-  if not isFinished and step ~= readFile and getTime() - lastAnswerTime > GIVE_UP_AFTER then
+  if isRunning() and step ~= readFile and getTime() - lastAnswerTime > GIVE_UP_AFTER then
     stop("No answer from the receiver")
+  end
+  if handleEvent(event, touchState) then
+    return 1
   end
   if LCD_W == 480 and LCD_H == 272 then
     drawOnBigScreen()
   else
     drawOnSmallScreen()
-  end
-  if event == EVT_VIRTUAL_EXIT then
-    if not isFinished then
-      stop("")
-    end
-    return 1
   end
   return 0
 end
