@@ -200,8 +200,9 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 1. Copy [`tools/edgetx/racedeck.lua`](tools/edgetx/racedeck.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card.
    - **Replacing an older copy?** Also delete `racedeck.luac` there. The radio makes that file itself, and can keep starting the old script from it.
    - **Coming from an older version?** Delete `ctmvtx.lua`, `ctmvtx.luac`, `ctmupd.lua` and `ctmupd.luac`, and rename the folder `/SCRIPTS/CTMVTX/` to `/SCRIPTS/RACEDECK/`.
-2. Switch the drone and the radio on, and wait for the steady green LED.
-3. On the radio, open **SYS > Tools > DRL Race Deck**.
+2. Create the folder `/SCRIPTS/RACEDECK/` and copy [`tools/edgetx/drone.png`](tools/edgetx/drone.png) into it. This is the drone on the page with all colors.
+3. Switch the drone and the radio on, and wait for the steady green LED.
+4. On the radio, open **SYS > Tools > DRL Race Deck**.
 
 After a few seconds, the top line shows the current frequency of the VTX.
 

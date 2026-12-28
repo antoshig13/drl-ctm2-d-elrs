@@ -7,9 +7,9 @@
 -- pilot mode. All of it goes through the drone's EC, which cannot tell what is set now, so the
 -- receiver remembers the LEDs.
 --
--- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and pictures of the pilots, if you have
--- them, to /SCRIPTS/RACEDECK/<season>/. Start "DRL Race Deck" from the Tools page. For radios with a
--- color screen of 480 x 272, EdgeTX 2.6 or newer.
+-- Copy this file to /SCRIPTS/TOOLS/ on the SD card, drone.png to /SCRIPTS/RACEDECK/, and pictures of
+-- the pilots, if you have them, to /SCRIPTS/RACEDECK/<season>/. Start "DRL Race Deck" from the Tools
+-- page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
 --
 -- Wheel: move   ENTER: choose   PAGE: next row, or from the pilots to the buttons   RTN: back.
 -- Touch works too.
@@ -655,20 +655,20 @@ local function drawSlanted(x, y, w, h, slant, color)
   lcd.drawFilledRectangle(left, y, right - left + 1, h, color)
 end
 
-local pictures = {} -- by pilot: a bitmap, or false when there is none
+local pictures = {} -- by file: a bitmap, or false when there is none
 local hasLoaded     -- one picture per run() at most, because the SD card is slow
 
-local function pictureOf(pilot)
-  if pictures[pilot] == nil and not hasLoaded then
+local function pictureOf(file)
+  if pictures[file] == nil and not hasLoaded then
     hasLoaded = true
-    local picture = Bitmap.open(PICTURES .. pilot.picture)
-    pictures[pilot] = Bitmap.getSize(picture) > 0 and picture
+    local picture = Bitmap.open(PICTURES .. file)
+    pictures[file] = Bitmap.getSize(picture) > 0 and picture
   end
-  return pictures[pilot]
+  return pictures[file]
 end
 
 local function drawPilot(pilot, x, y, w, h, percent)
-  local picture = pictureOf(pilot)
+  local picture = pictureOf(pilot.picture)
   if picture then
     lcd.drawBitmap(picture, x, y, percent)
     return
@@ -685,7 +685,6 @@ end
 local function drawPilots(card, frame, isSelected)
   local LEFT, RIGHT_SIDE, Y, W, H, PERCENT = 5, 265, 60, 70, 75, 40
   local arrow = isSelected and WHITE or STRIPE
-  hasLoaded = false
   lcd.drawFilledRectangle(card.x - 4, card.y - 4, card.w + 8, card.h + 8, frame or arrow)
   drawPilot(pilots[shownPilot], card.x, card.y, card.w, card.h, 100)
   drawPilot(pilots[pilotBeside(-1)], LEFT, Y, W, H, PERCENT)
@@ -700,11 +699,10 @@ local function drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, color)
   lcd.drawFilledTriangle(x1, y1, x3, y3, x4, y4, color)
 end
 
--- A piece of a diagonal arm: from one distance to the other, both along x and y.
-local function drawArm(x, y, right, down, from, to, thickness, color)
-  local t = thickness
-  drawQuad(x + right * (from + t), y + down * (from - t), x + right * (to + t), y + down * (to - t),
-           x + right * (to - t), y + down * (to + t), x + right * (from - t), y + down * (from + t), color)
+-- The LEDs of one half of an arm, from one point of its middle line to another.
+local function drawLeds(x, y, right, down, x1, y1, x2, y2, color)
+  drawQuad(x + right * (x1 + 3), y + down * (y1 - 4), x + right * (x2 + 3), y + down * (y2 - 4),
+           x + right * (x2 - 3), y + down * (y2 + 4), x + right * (x1 - 3), y + down * (y1 + 4), color)
 end
 
 -- Colors of the inner and the outer half of an arm (1 to 4) at a step of the pattern.
@@ -737,25 +735,22 @@ local function bodyColor(color, piece, step)
   return color[3]
 end
 
--- The drone from above, its nose up. The patterns are slower than the real ones.
+-- The drone from above, its nose up: plain areas of color, and over them a picture with holes for
+-- the LEDs, see make_drone_picture.py. The patterns are slower than the real ones.
 local function drawDrone(x, y, color)
-  local ARM, PROPELLER = 58, 25
   local step = math.floor(getTime() / 35)
   for arm = 1, 4 do
     local right, down = arm % 2 == 1 and -1 or 1, arm < 3 and -1 or 1
     local inner, outer = armColors(color, arm, step)
-    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, PROPELLER, LED_OFF)
-    lcd.drawCircle(x + right * ARM, y + down * ARM, PROPELLER, STRIPE)
-    drawArm(x, y, right, down, 8, ARM + 3, 6, BUTTON)
-    drawArm(x, y, right, down, 14, 32, 3, inner)
-    drawArm(x, y, right, down, 34, 52, 3, outer)
-    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, 5, STRIPE)
+    drawLeds(x, y, right, down, 12, 9, 32, 26, inner)
+    drawLeds(x, y, right, down, 32, 26, 52, 42, outer)
   end
-  drawQuad(x - 10, y - 40, x + 10, y - 40, x + 17, y - 28, x - 17, y - 28, BUTTON)
-  lcd.drawFilledRectangle(x - 17, y - 28, 35, 62, BUTTON)
-  lcd.drawFilledCircle(x, y - 34, 4, RED) -- the camera
   for piece = 1, 5 do
-    lcd.drawFilledRectangle(x - 11, y - 35 + piece * 11, 23, 9, bodyColor(color, piece, step))
+    lcd.drawFilledRectangle(x - 11, y - 46 + piece * 15, 22, 15, bodyColor(color, piece, step))
+  end
+  local picture = pictureOf("drone.png")
+  if picture then
+    lcd.drawBitmap(picture, x - 119, y - 84)
   end
 end
 
@@ -876,6 +871,7 @@ end
 -- ------------------------------------------------------------------ the pages
 
 local function draw()
+  hasLoaded = false
   drawBackground()
   lcd.drawText(32, 6, "DRL Race Deck", BOLD + WHITE)
   lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)

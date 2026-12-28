@@ -47,7 +47,7 @@ class Screen:
         assert all(0 <= x < WIDTH for x in corners[::2]) and all(0 <= y < HEIGHT for y in corners[1::2]), corners
         self.drawn.append(("triangle", *corners, color))
 
-    def _bitmap(self, picture, x, y, percent):
+    def _bitmap(self, picture, x, y, percent=100):
         w, h = (side * percent // 100 for side in picture.size)
         assert x >= 0 and y >= 0 and x + w <= WIDTH and y + h <= HEIGHT
         self.drawn.append(("picture", x, y, w, h, picture))
@@ -71,7 +71,8 @@ class Screen:
                 continue
             if item[0] == "picture":
                 _, x, y, w, h, picture = item
-                image.paste(picture.image.resize((w * scale, h * scale)), (x * scale, y * scale))
+                enlarged = picture.image.convert("RGBA").resize((w * scale, h * scale), Image.NEAREST)
+                image.paste(enlarged, (x * scale, y * scale), enlarged)
                 continue
             if item[0] == "triangle":
                 corners = [(item[i] * scale, item[i + 1] * scale) for i in (1, 3, 5)]

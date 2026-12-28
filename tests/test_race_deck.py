@@ -3,7 +3,7 @@
 
 usage: test_race_deck.py libvtx.so [folder for pictures of the screen [the SD card's SCRIPTS/RACEDECK folder]]
 
-Needs `pip install lupa`, and pillow for the pictures.
+Needs `pip install lupa pillow`.
 """
 import collections
 import ctypes
@@ -23,6 +23,7 @@ EVENTS = {name: number for number, name in enumerate(
     ("EVT_VIRTUAL_NEXT", "EVT_VIRTUAL_PREV", "EVT_VIRTUAL_NEXT_PAGE", "EVT_VIRTUAL_PREV_PAGE", "EVT_VIRTUAL_ENTER",
      "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST", "EVT_TOUCH_SLIDE"), start=1)}
 BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xD0AC10, 0x2ECC71  # what the script makes of them with lcd.RGB
+LED_OFF = 0x1C1D22
 
 
 class FakeVtx(ctypes.Structure):
@@ -174,6 +175,8 @@ class Radio(Screen):
     def _open_picture(self, path):
         assert path.startswith("/SCRIPTS/RACEDECK/")
         self.opened.append(path)
+        if path == "/SCRIPTS/RACEDECK/drone.png":
+            return Picture(TOOLS / "edgetx" / "drone.png")
         if self.pictures is None:
             return Picture(None)
         return Picture(self.pictures / path.removeprefix("/SCRIPTS/RACEDECK/"))
@@ -516,6 +519,33 @@ def test_pictures_are_opened_once(library):
     assert len(radio.opened) == 12 == len(set(radio.opened)) and "/SCRIPTS/RACEDECK/2025/mckfpv.png" in radio.opened
 
 
+def test_drone_preview(library):
+    radio = Radio(Receiver(library))
+    radio.tap("LEDs")
+    radio.tap("All colors")
+
+    def lit():  # the colors under the holes of the picture: two halves of four arms, five pieces of the body
+        picture = next(i for i, item in enumerate(radio.drawn) if item[0] == "picture")
+        assert radio.drawn[picture][1:5] == (0, 33, 240, 170), "below the title, above the buttons"
+        colors = [item[-1] for item in radio.drawn[picture - 21:picture]]
+        return colors[0:16:2], colors[16:]
+
+    red, blue, yellow, white = 0xD00000, 0x0033FF, 0xD08100, 0xFFFFFF
+    for number, *looks in ((3, ([red] * 8, [red] * 5)),
+                           (4, ([red] * 8, [white] * 5), ([red] * 8, [LED_OFF] * 5)),
+                           (54, ([red, blue] * 4, [blue] * 5), ([blue, red] * 4, [blue] * 5)),
+                           (56, ([blue] * 2 + [yellow] * 4 + [blue] * 2, [yellow] * 5),
+                                ([yellow] * 2 + [blue] * 4 + [yellow] * 2, [yellow] * 5))):
+        radio.tap_color(number)
+        seen = []
+        for _ in range(8):
+            radio.wait(0.2)
+            if lit() not in seen:
+                seen.append(lit())
+        assert sorted(seen) == sorted(looks), number
+    assert radio.opened.count("/SCRIPTS/RACEDECK/drone.png") == 1
+
+
 def test_pilot_mode(library):
     radio = Radio(Receiver(library))
     receiver = radio.receiver
@@ -670,7 +700,7 @@ def main():
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
                  test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
-                 test_two_seasons, test_color_page, test_pictures_are_opened_once,
+                 test_two_seasons, test_color_page, test_drone_preview, test_pictures_are_opened_once,
                  test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
                  test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])

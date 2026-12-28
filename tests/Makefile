@@ -113,7 +113,7 @@ uploaders: $(BUILD)/libfirmware_update.so
 
 .PHONY: uploaders
 
-# The VTX script of the radio against the VTX code: needs `pip install lupa`.
+# The VTX script of the radio against the VTX code: needs `pip install lupa pillow`.
 $(BUILD)/libvtx.so: $(VTX_FAKES) $(VTX_SOURCES) $(EC_SOURCES)
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -O1 -Wall -Wextra -I$(ROOT) -I$(ROOT)/source -I. -shared -fPIC $^ -o $@
