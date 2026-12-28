@@ -122,17 +122,9 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 
 Read from the firmware of the LED controller, version 23, an ATSAMD51J19. Not all of them were seen on the drone.
 
-| Colors | Numbers |
-|---|---|
-| Solid | 3 red, 6 white, 8 maroon, 10 violet, 12 and 14 purple, 18 dark blue, 20 and 22 blue, 25 light blue, 27 teal, 29 green, 33 lime, 35 yellow, 38 amber, 41 orange, 43 salmon, 45 pink, 47 pink with a white body, 50 hot pink |
-| Body blinks white | 4 red, 9 maroon, 11 violet, 13 and 15 purple, 19 dark blue, 21 and 23 blue, 26 light blue, 28 teal, 30 and 31 green, 36 yellow, 39 amber, 42 orange, 44 salmon, 46 and 48 pink, 51 hot pink |
-| Body blinks purple | 17 violet |
-| Half of each arm | 5 red, 7 white, 16 purple, 24 blue, 32 green, 37 yellow, 40 amber, 49 pink |
-| Half arms, two colors | 34 lime and white, 54 red and blue, 58 purple and yellow, 70 purple and white, 71 yellow and orange, 72 orange and white, 73 light blue and white, 74 green and yellow |
-| Arms and body swap | 52 red and white, 53 blue and yellow |
-| X | 55 red and white, 56 blue and yellow, 57 red and blue, 59 purple and yellow, 60 green and white, 61 green and blue |
-| Disco, sparkle | 62 white, 63 green, 64 blue, 65 green and blue, 66 starlight |
-| Special | 68 dim red, 69 dim white. Not in the script: 0 custom, 1 failsafe, 2 beacon, 67 none |
+The [pattern guide](../README.md#pattern-guide) shows all that the script offers. It leaves out 0 custom, 1 failsafe,
+2 beacon and 67 none. The names of 14, 15, 22 to 24, 31, 32, 48, 60 and 72 are the script's
+own, by the color that DRL set, because DRL's names for them are easy to mix up.
 
 | Pattern | Looks like |
 |---|---|

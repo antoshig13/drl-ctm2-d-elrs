@@ -11,6 +11,7 @@ import collections
 import ctypes
 import pathlib
 import random
+import re
 import sys
 
 import lupa
@@ -19,6 +20,9 @@ from dan_frames import dan_frame, split_dan_frames
 from fake_screen import COLORS, Screen
 from test_uploaders import BIT32, TOOLS, usb_update
 
+sys.path.insert(0, str(TOOLS / "edgetx"))
+from make_sd_card import color_folders
+
 # In EdgeTX 2.6.0 for the TX16S. The numbers do not matter, only that they are different.
 EVENTS = {name: number for number, name in enumerate(
     ("EVT_VIRTUAL_NEXT", "EVT_VIRTUAL_PREV", "EVT_VIRTUAL_NEXT_PAGE", "EVT_VIRTUAL_PREV_PAGE", "EVT_VIRTUAL_ENTER",
@@ -26,12 +30,9 @@ EVENTS = {name: number for number, name in enumerate(
 BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xD0AC10, 0x2ECC71  # what the script makes of them with lcd.RGB
 LED_OFF = 0x1C1D22
 SD_FOLDER = "/SCRIPTS/RACEDECK/"
-SEASONS = {"2025": {"03 Red": ["ChrisM.png"], "10 Violet": ["MCKFPV.png"], "16 Purple Half-Arm": ["Halowalker.png"],
-                    "20 Blue": ["Headsup.png"], "30 Green, White Blinking": ["MrChaus.png"],
-                    "33 Lime Green": ["Leviathann.png"], "35 Yellow": ["Killian.png"],
-                    "40 Amber Half-Arm": ["Pawelos.png"], "53 Blue-Yellow Alternating": ["Noical.png"],
-                    "54 Red-Blue Half-Arm": ["AlexFPV.png"], "62 White Disco": ["Propsicle.png"],
-                    "66 White Starlight": ["Amari.png"]}}
+PILOTS = {"ChrisM": 3, "MCKFPV": 10, "Halowalker": 16, "Headsup": 20, "MrChaus": 30, "Leviathann": 33, "Killian": 35,
+          "Pawelos": 40, "Noical": 53, "AlexFPV": 54, "Propsicle": 62, "Amari": 66}
+SEASONS = {"2025": {color_folders()[color]: [name + ".png"] for name, color in PILOTS.items()}}
 
 
 def folders_on(path):
@@ -508,7 +509,7 @@ def test_folders_of_the_sd_card(library):
     radio.tap("2026")
     assert list(radio.pilots()) == ["Dots.in.name", "One", "Two"]
     radio.tap("Two")
-    assert radio.message().startswith("Two: Green/White X.")
+    assert radio.message().startswith("Two: Lime Green/White X.")
     radio.tap("Back")
     radio.tap("Empty")
     assert radio.headline() == "Season Empty   0 / 0" and radio.message() == "No pictures in Empty/<color>/"
@@ -524,6 +525,25 @@ def test_folders_of_the_sd_card(library):
     radio.wait(12)
     radio.tap("LEDs")
     assert radio.message() == "No seasons in /SCRIPTS/RACEDECK/" and radio.selected() == "LEDs ON"
+
+
+def test_folders_for_all_colors(library):
+    """Those of "New season" in the zip, with a pilot in each."""
+    folders = color_folders()
+    names = [folder[3:] for folder in folders.values()]
+    assert len(folders) == 71 == len(set(names)), "no name twice"
+    assert folders[54] == "54 Red-Blue Half-Arm (body and inner arms swap colors with outer arms)"
+    assert all(re.fullmatch(r"[\w ,()-]+", name) for name in names), "allowed on an SD card"
+    season = {folder: [f"Pilot {number:02}.png"] for number, folder in folders.items()}
+    radio = Radio(Receiver(library), {"2026": season})
+    radio.wait(12)
+    radio.tap("LEDs")
+    radio.tap("2026")
+    for place, folder in enumerate(folders.values(), start=1):
+        assert radio.headline() == f"Season 2026   {place} / 71"
+        assert folder[3:].startswith(radio.message().split(": ")[1].split(".  ")[0].replace("/", "-") + " (")
+        radio.event("EVT_VIRTUAL_NEXT")
+        radio.event()
 
 
 def test_color_page(library):
@@ -580,7 +600,7 @@ def test_pictures_are_opened_once(library):
         for _ in range(6):
             radio.event()
     assert len(radio.opened) == 13 == len(set(radio.opened)), "the drone and 12 pilots"
-    assert SD_FOLDER + "2025/10 Violet/MCKFPV.png" in radio.opened
+    assert SD_FOLDER + "2025/10 Violet (steady)/MCKFPV.png" in radio.opened
 
 
 def test_drone_preview(library):
@@ -766,18 +786,46 @@ def save_pictures(library, folder, pictures=None):
     radio.save_picture(folder / "color-page.png")
 
 
+def save_pattern_guide(library, path):
+    """What the script shows for each color, at both steps of its pattern."""
+    from PIL import Image, ImageDraw, ImageFont
+    columns, width, height, drone = 4, 420, 176, (200, 141)
+    folders = color_folders()
+    guide = Image.new("RGB", (columns * width, -(-len(folders) // columns) * height), "#0A0A0C")
+    draw = ImageDraw.Draw(guide)
+    radio = Radio(Receiver(library))
+    radio.tap("LEDs")
+    radio.tap("All colors")
+    for place, (number, folder) in enumerate(folders.items()):
+        x, y = place % columns * width, place // columns * height
+        name, description = folder.rstrip(")").split(" (")
+        radio.tap_color(number)
+        for step in (0,) if description == "steady" else (0, 1):
+            while radio.lua.globals().getTime() // 35 % 2 != step:
+                radio.wait(0.05)
+            radio.save_picture(path)
+            picture = Image.open(path).crop((0, 66, 480, 404)).resize(drone)
+            guide.paste(picture, (x + 5 + step * 207, y + 2))
+        for line, text, size in ((143, name, 15), (160, description, 11)):
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf" if size == 15 else "DejaVuSans.ttf", size)
+            draw.text((x + 10, y + line), text, fill="white" if size == 15 else "#B0B2BA", font=font)
+    guide.quantize(256).save(path)
+
+
 def main():
     random.seed(1)
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
                  test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
-                 test_folders_of_the_sd_card, test_color_page, test_drone_preview, test_pictures_are_opened_once,
+                 test_folders_of_the_sd_card, test_folders_for_all_colors,
+                 test_color_page, test_drone_preview, test_pictures_are_opened_once,
                  test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
                  test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:
         save_pictures(sys.argv[1], *map(pathlib.Path, sys.argv[2:4]))
+        save_pattern_guide(sys.argv[1], pathlib.Path(sys.argv[2]) / "patterns.png")
 
 
 if __name__ == "__main__":
