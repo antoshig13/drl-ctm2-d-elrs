@@ -195,7 +195,7 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 
 ## Set up video control on the radio
 
-1. Copy [`tools/edgetx/ctmvtx.lua`](tools/edgetx/ctmvtx.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card. Replace an older copy: the script and the firmware belong together.
+1. Copy [`tools/edgetx/ctmvtx.lua`](tools/edgetx/ctmvtx.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card. Replace an older copy: the script and the firmware belong together. Also delete `ctmvtx.luac` there if it exists. The radio makes that file itself, and can keep starting the old script from it.
 2. Switch the drone and the radio on, and wait for the steady green LED.
 3. On the radio, open **SYS > Tools > CTM VTX**.
 
@@ -294,6 +294,7 @@ number of a color. The seasons follow each other, and the script starts with the
 | It won't bind | Run the command below, press **Bind** while it counts, and read the `RESULT` line at the end |
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
+| The script still looks like the old version | Delete `ctmvtx.luac` in `/SCRIPTS/TOOLS/` on the SD card, then start the script again |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
 | *No answer. Does the receiver have firmware 1.4.0?* | Flash the current firmware |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
