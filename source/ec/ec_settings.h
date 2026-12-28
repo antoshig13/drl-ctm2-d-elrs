@@ -41,9 +41,6 @@ typedef enum
 ec_result_t ec_settings_request(ec_setting_t setting, const uint8_t values[EC_SETTING_MAX_VALUES], bool is_armed,
                                 uint32_t now_ms);
 
-/* Call about once per millisecond. */
-void ec_settings_poll(uint32_t now_ms);
-
 bool ec_settings_is_busy(void);
 
 /* How the last change ended: OK when the EC took it, or NO_ANSWER. */

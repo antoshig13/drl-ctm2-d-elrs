@@ -101,7 +101,7 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 |---|---|---|
 | Next color | `led next` | `led advance` |
 | Color | `led color 3` | `led color 3` |
-| Pilot, Brightness, Pattern | `led look 1 255 0 0 0 0 255` | `led custom_color 1 1 255 255 0 0 0 0 255`, then `led color 1`: color to overwrite, pattern, brightness, RGB of the arms, RGB of the body |
+| Pilot, Brightness, Pattern | `led look 1 255 0 0 0 0 255` | `led custom_color 0 1 255 255 0 0 0 0 255`: color to overwrite, pattern, brightness, RGB of the arms, RGB of the body |
 | LEDs OFF | `led off` | the same with six zeros |
 | Speed | `led pattern 3 2 255 30` | `led parameters 3 2 255 30`: color, pattern, brightness, frames per second |
 | Mode ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
@@ -114,12 +114,14 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 - The EC acknowledges that it took a line. It passes LED commands on without an answer, so "Done" does not prove that the
   LEDs changed.
 - Which colors and patterns exist, and whether they are kept after a power cycle, is decided by the LED controller. Its
-  firmware is not known, so the meaning of the numbers for the pattern, the arms and the body is our best reading of the EC's texts.
+  firmware is not known, so what each number for the pattern does has to be tried out.
+- `led custom_color` shows on the LEDs at once: the line in the table made the arms red and the body blue on the real drone. Nothing
+  may follow it. 1.3.0 sent `led color` right after it, and the colors never showed.
 - `led brightness` of the EC did nothing on the real drone. So the script makes the red, green and blue smaller instead.
 - `led parameters` with pattern 0 made the LEDs dark, and they took no more changes. The receiver refuses a 0 for the pattern, the
   brightness and the speed.
-- The pilots overwrite the LED controller's color 1 (`USER_LED_LOOK_COLOR`). The others stay as DRL made them.
-- To learn more, type `led console help` and `ledc_status` on the EC's USB console.
+- The pilots use the LED controller's color 0 (`USER_LED_LOOK_COLOR`).
+- The LED controller answers `led color` with an `ACK/NACK` on the EC's USB console, and `led custom_color` with nothing, although it works.
 - Changes are refused while armed, and in particular the pilot mode, because it restarts the EC.
 
 **What the pilot mode does**, read from the EC's original firmware: it is a switch, on or off. Setting it also sets three

@@ -1,6 +1,6 @@
 -- TNS|CTM VTX|TNE
 -- Sets the channel, the power and the output of the VTX on a drone with the CTM
--- receiver (firmware 1.3.0 or newer), over the ELRS radio link. When it opens, it
+-- receiver (firmware 1.3.1 or newer), over the ELRS radio link. When it opens, it
 -- asks for the VTX's current frequency.
 --
 -- The pilot page gives the LEDs the colors of a pilot. The LED page changes the rest of the
@@ -73,7 +73,7 @@ local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
 local EC_SET, EC_RESULT = 0x12, 0x91
 local NEXT_COLOR, COLOR, PATTERN, PILOT_MODE, LOOK = 1, 2, 4, 5, 6
 local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED, POWER_CUT = 1, 2, 4, 8, 16, 32, 64
-local LOOK_COLOR = 1 -- USER_LED_LOOK_COLOR in config/user_config.h of the receiver
+local LOOK_COLOR = 0 -- USER_LED_LOOK_COLOR in config/user_config.h of the receiver
 local OUTPUT_OFF, OUTPUT_ON, OUTPUT_POWER_CUT = 0, 1, 2
 
 -- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
@@ -296,7 +296,7 @@ local function describeSilence()
   if request.isAccepted then
     return "The change was not confirmed"
   elseif request.setting and status and hearsReceiver then
-    return "No answer. Does the receiver have firmware 1.3.0?"
+    return "No answer. Does the receiver have firmware 1.3.1?"
   end
   return "No answer from the receiver"
 end

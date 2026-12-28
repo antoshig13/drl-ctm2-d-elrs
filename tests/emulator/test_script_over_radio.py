@@ -117,12 +117,11 @@ def test_script_reaches_the_ec(bench):
     radio.tap("LEDs")
     for button, line in (("Next color", "led advance"), ("Mode ON", "set pilot_mode 1"),
                          ("Mode OFF", "set pilot_mode 0"),
-                         ("LEDs OFF", "led custom_color 1 1 255 0 0 0 0 0 0")):
+                         ("LEDs OFF", "led custom_color 0 1 255 0 0 0 0 0 0")):
         started_ms = link.now_ms
         radio.tap(button)
         assert radio.wait(30, is_done(radio)), radio.message()
-        assert link.ec.lines[0] == line, link.ec.lines
-        assert link.ec.lines[1:] == (["led color 1"] if button == "LEDs OFF" else []), link.ec.lines
+        assert link.ec.lines == [line], link.ec.lines
         print(f"   {line} after {(link.now_ms - started_ms) / 1000:.1f} s")
         link.ec.lines.clear()
         radio.wait(6)

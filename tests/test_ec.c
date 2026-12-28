@@ -105,7 +105,6 @@ static void run_ms(const ec_link_input_t *input, uint32_t duration_ms)
     for (uint32_t i = 0; i < duration_ms; i++)
     {
         ec_link_poll(input, ++now_ms);
-        ec_settings_poll(now_ms);
     }
 }
 
@@ -312,25 +311,18 @@ static void test_look(void)
 
     open();
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_LOOK, PILOT, false, now_ms));
-    CHECK(took_line("led custom_color 1 1 255 0 120 255 255 150 0"));
-    acknowledge_line();
-    run_ms(&DISARMED, 10);
-    CHECK(ec_settings_is_busy());
+    CHECK(took_line("led custom_color 0 1 255 0 120 255 255 150 0"));
     CHECK_EQUAL(EC_RESULT_BUSY, ec_settings_request(EC_SETTING_LOOK, PILOT, false, now_ms));
-    CHECK(!took_line("led color 1")); /* not at once */
-    run_ms(&DISARMED, 60);
-    CHECK(took_line("led color 1"));
     acknowledge_line();
     run_ms(&DISARMED, 1);
     CHECK(!ec_settings_is_busy());
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_result());
 
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_LOOK, WIDEST, false, now_ms));
-    CHECK(took_line("led custom_color 1 255 255 255 255 255 255 255 255"));
+    CHECK(took_line("led custom_color 0 255 255 255 255 255 255 255 255"));
     run_ms(&DISARMED, 501); /* nobody answers */
     CHECK(!ec_settings_is_busy());
     CHECK_EQUAL(EC_RESULT_NO_ANSWER, ec_settings_result());
-    CHECK(!took_line("led color 1"));
 }
 
 /* The frame that the original EC code was given on a computer. */

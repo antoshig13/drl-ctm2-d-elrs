@@ -218,7 +218,7 @@ def test_leds_and_pilot_mode(bench):
     bench.device.console.clear()
     bench.device.console_input += b"led look 1 255 0 0 0 0 255\r"
     run_until(lambda: "ec: the EC took it" in bench.console())
-    assert ec.lines == ["led custom_color 1 1 255 255 0 0 0 0 255", "led color 1"]
+    assert ec.lines == ["led custom_color 0 1 255 255 0 0 0 0 255"]
     ec.lines.clear()
     for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
                             (b"led pattern 1 2 3 0\r", "out of range")):

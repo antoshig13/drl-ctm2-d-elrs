@@ -136,7 +136,6 @@ class Receiver:
                 frame += bytes(64 - len(frame))
                 if not self.code.vtx_remote_handle(frame, self.is_armed, self._reply):
                     self.code.ec_remote_handle(frame, self.is_armed, self.now_ms, self._reply)
-            self.code.ec_settings_poll(self.now_ms)
             self._run_ec()
             self._follow_power_line()
             self.code.vtx_control_poll(self.is_armed, self.now_ms)
@@ -433,7 +432,7 @@ def take_look(radio):
     lines = list(radio.receiver.ec_lines)
     radio.receiver.ec_lines.clear()
     radio.wait(6)
-    assert len(lines) == 2 and lines[1] == "led color 1", lines
+    assert len(lines) == 1, f"nothing may follow a custom color: {lines}"
     return lines[0]
 
 
@@ -447,7 +446,7 @@ def test_pilot_page(library):
     radio.event("EVT_VIRTUAL_ENTER")
     radio.event()
     assert radio.frame_of_the_pilot() == WANTED
-    assert take_look(radio) == "led custom_color 1 1 255 80 255 0 255 255 255"
+    assert take_look(radio) == "led custom_color 0 1 255 80 255 0 255 255 255"
     assert radio.frame_of_the_pilot() == CONFIRMED
 
     radio.swipe("Right")
@@ -466,7 +465,7 @@ def test_pilot_page(library):
         radio.event("EVT_VIRTUAL_NEXT")
     radio.event("EVT_TOUCH_TAP", (240, 100))
     radio.event()
-    assert take_look(radio) == "led custom_color 1 1 255 0 110 255 255 150 0", "arms and body differ"
+    assert take_look(radio) == "led custom_color 0 1 255 0 110 255 255 150 0", "arms and body differ"
     assert radio.event("EVT_VIRTUAL_EXIT") == 0
     radio.event()
     assert radio.headline() == "E3  5665 MHz  ON"
@@ -510,20 +509,20 @@ def test_led_page(library):
     for _ in range(5):
         radio.tap("-", brightness)
     radio.tap("Set", brightness)
-    assert take_look(radio) == "led custom_color 1 1 255 128 0 85 128 0 85", "half of Halowalker"
+    assert take_look(radio) == "led custom_color 0 1 255 128 0 85 128 0 85", "half of Halowalker"
     radio.tap("-", pattern)  # not below 1
     radio.tap("+", pattern)
     radio.tap("Set", pattern)
-    assert take_look(radio) == "led custom_color 1 2 255 128 0 85 128 0 85"
+    assert take_look(radio) == "led custom_color 0 2 255 128 0 85 128 0 85"
     for _ in range(10):
         radio.tap("-", speed)
     radio.tap("Set", speed)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 1 2 255 5", "never a 0"
+    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 0 2 255 5", "never a 0"
     radio.wait(6)
 
     radio.tap("LEDs OFF")
     assert radio.color_of("LEDs OFF") == WANTED
-    assert take_look(radio) == "led custom_color 1 2 255 0 0 0 0 0 0" and radio.color_of("LEDs OFF") == CONFIRMED
+    assert take_look(radio) == "led custom_color 0 2 255 0 0 0 0 0 0" and radio.color_of("LEDs OFF") == CONFIRMED
     radio.tap("Set", brightness)
     assert take_look(radio).endswith("128 0 85") and radio.color_of("LEDs OFF") == BUTTON, "on again"
 
@@ -564,7 +563,7 @@ def test_led_page_when_it_does_not_work(library):
 
     receiver.code.ec_remote_handle = lambda *_: False  # firmware 1.1
     radio.tap("Next color")
-    assert radio.wait(35, lambda: "1.3.0" in radio.message()), radio.message()
+    assert radio.wait(35, lambda: "1.3.1" in radio.message()), radio.message()
 
 
 def test_led_steps_are_not_repeated(library):

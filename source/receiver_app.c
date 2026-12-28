@@ -474,7 +474,6 @@ static void run_ec_link(uint32_t now_ms)
     ec_telemetry_t telemetry;
 
     ec_link_poll(&input, now_ms);
-    ec_settings_poll(now_ms);
     ec_remote_poll(crsf_router_send_to_transmitter);
     if (ec_link_take_telemetry(&telemetry))
     {

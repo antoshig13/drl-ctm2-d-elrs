@@ -68,7 +68,7 @@
  * Which of the LED controller's numbered colors the pilots and "LEDs off" of the radio's script
  * overwrite. The others stay as DRL made them.
  */
-#define USER_LED_LOOK_COLOR 1
+#define USER_LED_LOOK_COLOR 0
 
 /* Name shown in the "Other Devices" page of the radio's ELRS Lua script. */
 #define USER_DEVICE_NAME "CTM 915 RX"

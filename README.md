@@ -105,10 +105,10 @@ flowchart LR
 - **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
-The firmware is **[elrs-rx-mk22-v1.3.0.hex](firmware/elrs-rx-mk22-v1.3.0.hex)**.
+The firmware is **[elrs-rx-mk22-v1.3.1.hex](firmware/elrs-rx-mk22-v1.3.1.hex)**.
 
-> **Known problem in 1.3.0:** on the real drone, choosing a pilot, *LEDs OFF* and *Brightness* do not change the LEDs yet.
-> *Next color* does.
+> **Still to be tried on the real drone in 1.3.1:** the pilots, *LEDs OFF*, *Brightness*, *Pattern* and *Speed*. The LED command behind the
+> first four works there when it is typed on the EC's own console.
 
 ### 1. Install pyOCD
 
@@ -154,7 +154,7 @@ Keep `auto_unlock=false`. Without it, pyOCD **erases** a locked chip to get in. 
 Open a terminal in the unpacked project folder and run this:
 
 ```
-pyocd flash -t k22f firmware/elrs-rx-mk22-v1.3.0.hex
+pyocd flash -t k22f firmware/elrs-rx-mk22-v1.3.1.hex
 ```
 
 If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
@@ -162,7 +162,7 @@ If the chip is locked, pyOCD erases it first. When it has finished, unplug the b
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
 ```
-pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.0.hex
+pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.1.hex
 ```
 
 Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
@@ -311,7 +311,7 @@ color and pattern belongs to which number has to be tried out. If the LEDs stay 
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
-| *No answer. Does the receiver have firmware 1.3.0?* | Flash the current firmware |
+| *No answer. Does the receiver have firmware 1.3.1?* | Flash the current firmware |
 | *Switch the video on first* | The power of the VTX is cut. Press **ON**, then try again |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
 | *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#first-put-the-arm-switch-on-channel-5-aux1) |
@@ -339,5 +339,5 @@ This firmware is free software under the **GPL-3.0**, like [ExpressLRS](https://
 SHA-256 of the firmware file:
 
 ```
-f6a3041cee1a31e55f1e8eab8edabf38feffdeb838dc41d03b48d2ede4c5087e  elrs-rx-mk22-v1.3.0.hex
+5164b148b72857edc932b557103285d920145c6314180f45ad4a580970b5a765  elrs-rx-mk22-v1.3.1.hex
 ```

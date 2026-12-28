@@ -62,7 +62,8 @@ and delete the old file.
 
 | Version | What changed |
 |---|---|
-| 1.3.0 | VTX off stops the synthesizer, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. The brightness is part of the colors, and pattern or speed 0 is refused. On the real drone, VTX off works. Choosing a pilot, LEDs off and the brightness do not change the LEDs yet. Channels, power levels and the link to the radio are as in 1.2.0, which works on the real board. |
+| 1.3.1 | The pilots, LEDs off and the brightness send only the custom color. 1.3.0 also asked for color 1 right after it, which most likely replaced it at once. |
+| 1.3.0 | VTX off stops the synthesizer, which works on the real drone, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. |
 
 Only the current version is kept here. Older ones are in the git history.
 
@@ -72,7 +73,7 @@ does not start from address 0.
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
 probably keeps resetting. This erases everything, the binding included, and flashes again:
 
-    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.0.hex
+    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.1.hex
 
 It needs the probe's reset wire on nRESET. Without one, connect nRESET to GND by hand and
 remove that wire when the script says so.
