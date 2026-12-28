@@ -1,14 +1,14 @@
--- TNS|CTM VTX|TNE
--- Sets the channel, the power and the output of the VTX on a drone with the CTM
--- receiver (firmware 1.4.0 or newer), over the ELRS radio link. When it opens, it
--- asks for the VTX's current frequency.
+-- TNS|DRL Race Deck|TNE
+-- The remote control of a DRL Racer4 with the CTM receiver (firmware 1.4.0 or newer), over the
+-- ELRS radio link: the channel, the power and the output of its VTX, and the colors of its
+-- LEDs. When it opens, it asks for the VTX's current frequency.
 --
 -- The LED page gives the LEDs the color of a pilot or any other built-in color, and has the
 -- pilot mode. All of it goes through the drone's EC, which cannot tell what is set now, so the
 -- receiver remembers the LEDs.
 --
 -- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and pictures of the pilots, if you have
--- them, to /SCRIPTS/CTMVTX/<season>/. Start "CTM VTX" from the Tools page. For radios with a
+-- them, to /SCRIPTS/RACEDECK/<season>/. Start "DRL Race Deck" from the Tools page. For radios with a
 -- color screen of 480 x 272, EdgeTX 2.6 or newer.
 --
 -- Wheel: move   ENTER: choose   PAGE: next row, or from the pilots to the buttons   RTN: back.
@@ -29,7 +29,7 @@ local BANDS = {
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
 -- The pilots of every season, each with the number of a color from COLORS below. The picture
--- of a pilot is the name in small letters, such as /SCRIPTS/CTMVTX/2025/amari.png, with
+-- of a pilot is the name in small letters, such as /SCRIPTS/RACEDECK/2025/amari.png, with
 -- 176 x 189 pixels. A pilot without one gets a card in the colors.
 local SEASONS = {
   { name = "2025",
@@ -47,94 +47,121 @@ local SEASONS = {
     { "Leviathann", color = 33 },
   },
 }
-local PICTURES = "/SCRIPTS/CTMVTX/"
+local PICTURES = "/SCRIPTS/RACEDECK/"
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
-local BACKGROUND = lcd.RGB(0x0A, 0x0A, 0x0C)
-local STRIPE = lcd.RGB(0x3A, 0x3B, 0x40)
-local RED = lcd.RGB(0xD0, 0x12, 0x2C)
-local DARK_RED = lcd.RGB(0x8C, 0x0A, 0x1C)
-local BUTTON = lcd.RGB(0x2E, 0x30, 0x37)
-local WANTED = lcd.RGB(0xFF, 0xD2, 0x1E)
-local CONFIRMED_COLOR = lcd.RGB(0x2E, 0xCC, 0x71)
+--
+-- On a TX16S with EdgeTX 2.6, filled rectangles in a color with a red of 239 or more from
+-- lcd.RGB() stayed invisible. Those with the constant WHITE, and with less red, were fine. So
+-- no color here has more red than 0xD0, except WHITE.
+local MAX_RED = 0xD0
+local function rgb(red, green, blue)
+  if red == 255 and green == 255 and blue == 255 then
+    return WHITE
+  end
+  return lcd.RGB(math.min(red, MAX_RED), green, blue)
+end
 
--- The colors that DRL has built into the LED controller, with its red, green and blue. In most
--- of them the arms have the first and the body the second. The LED controller also knows a
--- pattern and a brightness for each. Nothing here can be changed.
+local BACKGROUND = rgb(0x0A, 0x0A, 0x0C)
+local STRIPE = rgb(0x3A, 0x3B, 0x40)
+local RED = rgb(0xD0, 0x12, 0x2C)
+local DARK_RED = rgb(0x8C, 0x0A, 0x1C)
+local BUTTON = rgb(0x2E, 0x30, 0x37)
+local WANTED = rgb(0xD0, 0xAC, 0x10)
+local CONFIRMED_COLOR = rgb(0x2E, 0xCC, 0x71)
+local LED_OFF = rgb(0x1C, 0x1D, 0x22)
+
+-- What the LED controller does with the two colors of an entry.
+local SOLID = 1    -- the arms have the first, the body the second
+local BLINK = 2    -- the same, and the body blinks
+local SWAP = 4     -- the same, and they swap all the time
+local CROSS = 5    -- two arms have the first, the other two the second, and they swap
+local HALVES = 6   -- one half of each arm has the first, the other the second, and they swap
+local DISCO = 7    -- the arms flash, the body sparkles
+local SPARKLE = 10 -- everything sparkles
+
+-- The colors that DRL has built into the LED controller, with its red, green and blue, and the
+-- pattern. The LED controller also has a brightness for each. Nothing here can be changed.
 local COLORS = {
-  [3] = { "Red", { 255, 0, 0 }, { 255, 0, 0 } },
-  [4] = { "Red, White Blinking", { 255, 0, 0 }, { 255, 255, 255 } },
-  [5] = { "Red Half-Arm", { 255, 0, 0 }, { 18, 0, 0 } },
-  [6] = { "White", { 255, 255, 255 }, { 255, 255, 255 } },
-  [7] = { "White Half-Arm", { 255, 255, 255 }, { 0, 0, 0 } },
-  [8] = { "Maroon", { 73, 1, 3 }, { 73, 1, 3 } },
-  [9] = { "Maroon, White Blinking", { 73, 1, 3 }, { 255, 255, 255 } },
-  [10] = { "Violet", { 129, 10, 255 }, { 129, 10, 255 } },
-  [11] = { "Violet, White Blinking", { 129, 10, 255 }, { 255, 255, 255 } },
-  [12] = { "Purple", { 255, 0, 255 }, { 255, 0, 255 } },
-  [13] = { "Purple, White Blinking", { 255, 0, 255 }, { 255, 255, 255 } },
-  [14] = { "Purple", { 64, 0, 255 }, { 64, 0, 255 } },
-  [15] = { "Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 } },
-  [16] = { "Purple Half-Arm", { 255, 0, 255 }, { 4, 0, 8 } },
-  [17] = { "Violet, Purple Blinking", { 129, 10, 255 }, { 255, 0, 255 } },
-  [18] = { "Dark Blue", { 0, 0, 255 }, { 0, 0, 255 } },
-  [19] = { "Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 } },
-  [20] = { "Blue", { 0, 51, 255 }, { 0, 51, 255 } },
-  [21] = { "Blue, White Blinking", { 0, 51, 255 }, { 255, 255, 255 } },
-  [22] = { "Blue", { 0, 0, 255 }, { 0, 0, 255 } },
-  [23] = { "Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 } },
-  [24] = { "Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 } },
-  [25] = { "Light Blue", { 0, 220, 241 }, { 0, 220, 241 } },
-  [26] = { "Light Blue, White Blinking", { 0, 220, 241 }, { 255, 255, 255 } },
-  [27] = { "Teal", { 0, 255, 96 }, { 0, 255, 96 } },
-  [28] = { "Teal, White Blinking", { 0, 255, 96 }, { 255, 255, 255 } },
-  [29] = { "Green", { 0, 255, 0 }, { 0, 255, 0 } },
-  [30] = { "Green, White Blinking", { 0, 255, 0 }, { 255, 255, 255 } },
-  [31] = { "Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 } },
-  [32] = { "Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 } },
-  [33] = { "Lime Green", { 51, 255, 0 }, { 51, 255, 0 } },
-  [34] = { "Lime Green/White Half-Arm", { 51, 255, 0 }, { 255, 255, 255 } },
-  [35] = { "Yellow", { 255, 129, 0 }, { 255, 129, 0 } },
-  [36] = { "Yellow, White Blinking", { 255, 129, 0 }, { 255, 255, 255 } },
-  [37] = { "Yellow Half-Arm", { 255, 129, 0 }, { 9, 8, 0 } },
-  [38] = { "Amber", { 255, 48, 0 }, { 255, 48, 0 } },
-  [39] = { "Amber, White Blinking", { 255, 48, 0 }, { 255, 255, 255 } },
-  [40] = { "Amber Half-Arm", { 255, 48, 0 }, { 9, 1, 0 } },
-  [41] = { "Orange", { 255, 24, 0 }, { 255, 24, 0 } },
-  [42] = { "Orange, White Blinking", { 255, 24, 0 }, { 255, 255, 255 } },
-  [43] = { "Salmon", { 255, 7, 0 }, { 255, 7, 0 } },
-  [44] = { "Salmon, White Blinking", { 255, 7, 0 }, { 255, 255, 255 } },
-  [45] = { "Pink", { 255, 0, 77 }, { 255, 0, 77 } },
-  [46] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 } },
-  [47] = { "Pink, White Body", { 255, 0, 77 }, { 255, 255, 255 } },
-  [48] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 } },
-  [49] = { "Pink Half-Arm", { 255, 0, 77 }, { 0, 0, 0 } },
-  [50] = { "Hot Pink", { 239, 8, 255 }, { 239, 8, 255 } },
-  [51] = { "Hot Pink, White Blinking", { 239, 8, 255 }, { 255, 255, 255 } },
-  [52] = { "Red/White Alternating", { 255, 0, 0 }, { 255, 255, 255 } },
-  [53] = { "Blue/Yellow Alternating", { 0, 51, 255 }, { 255, 129, 0 } },
-  [54] = { "Red/Blue Half-Arm", { 255, 0, 0 }, { 0, 51, 255 } },
-  [55] = { "Red/White X", { 255, 0, 0 }, { 255, 255, 255 } },
-  [56] = { "Blue/Yellow X", { 0, 51, 255 }, { 255, 129, 0 } },
-  [57] = { "Red/Blue X", { 255, 0, 0 }, { 0, 51, 255 } },
-  [58] = { "Purple/Yellow Half-Arm", { 255, 0, 255 }, { 255, 129, 0 } },
-  [59] = { "Purple/Yellow X", { 255, 0, 255 }, { 255, 129, 0 } },
-  [60] = { "Green/White X", { 51, 255, 0 }, { 255, 255, 255 } },
-  [61] = { "Green/Blue X", { 0, 51, 255 }, { 0, 255, 0 } },
-  [62] = { "White Disco", { 255, 255, 255 }, { 255, 255, 255 } },
-  [63] = { "Green Disco", { 0, 255, 0 }, { 0, 255, 0 } },
-  [64] = { "Blue Disco", { 0, 51, 255 }, { 0, 51, 255 } },
-  [65] = { "Green/Blue Disco", { 0, 255, 0 }, { 0, 51, 255 } },
-  [66] = { "White Starlight", { 255, 255, 255 }, { 255, 255, 255 } },
-  [68] = { "Red, Dimmed", { 255, 0, 0 }, { 255, 0, 0 } },
-  [69] = { "White, Dimmed", { 255, 255, 255 }, { 255, 255, 255 } },
-  [70] = { "Purple/White Half-Arm", { 255, 0, 255 }, { 255, 255, 255 } },
-  [71] = { "Yellow/Orange Half-Arm", { 255, 129, 0 }, { 255, 24, 0 } },
-  [72] = { "Orange/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 } },
-  [73] = { "Light Blue/White Half-Arm", { 0, 220, 241 }, { 255, 255, 255 } },
-  [74] = { "Green/Yellow Half-Arm", { 0, 255, 0 }, { 255, 129, 0 } },
+  [3] = { "Red", { 255, 0, 0 }, { 255, 0, 0 }, SOLID },
+  [4] = { "Red, White Blinking", { 255, 0, 0 }, { 255, 255, 255 }, BLINK },
+  [5] = { "Red Half-Arm", { 255, 0, 0 }, { 18, 0, 0 }, HALVES },
+  [6] = { "White", { 255, 255, 255 }, { 255, 255, 255 }, SOLID },
+  [7] = { "White Half-Arm", { 255, 255, 255 }, { 0, 0, 0 }, HALVES },
+  [8] = { "Maroon", { 73, 1, 3 }, { 73, 1, 3 }, SOLID },
+  [9] = { "Maroon, White Blinking", { 73, 1, 3 }, { 255, 255, 255 }, BLINK },
+  [10] = { "Violet", { 129, 10, 255 }, { 129, 10, 255 }, SOLID },
+  [11] = { "Violet, White Blinking", { 129, 10, 255 }, { 255, 255, 255 }, BLINK },
+  [12] = { "Purple", { 255, 0, 255 }, { 255, 0, 255 }, SOLID },
+  [13] = { "Purple, White Blinking", { 255, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [14] = { "Purple", { 64, 0, 255 }, { 64, 0, 255 }, SOLID },
+  [15] = { "Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [16] = { "Purple Half-Arm", { 255, 0, 255 }, { 4, 0, 8 }, HALVES },
+  [17] = { "Violet, Purple Blinking", { 129, 10, 255 }, { 255, 0, 255 }, BLINK },
+  [18] = { "Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
+  [19] = { "Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [20] = { "Blue", { 0, 51, 255 }, { 0, 51, 255 }, SOLID },
+  [21] = { "Blue, White Blinking", { 0, 51, 255 }, { 255, 255, 255 }, BLINK },
+  [22] = { "Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
+  [23] = { "Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [24] = { "Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 }, HALVES },
+  [25] = { "Light Blue", { 0, 220, 241 }, { 0, 220, 241 }, SOLID },
+  [26] = { "Light Blue, White Blinking", { 0, 220, 241 }, { 255, 255, 255 }, BLINK },
+  [27] = { "Teal", { 0, 255, 96 }, { 0, 255, 96 }, SOLID },
+  [28] = { "Teal, White Blinking", { 0, 255, 96 }, { 255, 255, 255 }, BLINK },
+  [29] = { "Green", { 0, 255, 0 }, { 0, 255, 0 }, SOLID },
+  [30] = { "Green, White Blinking", { 0, 255, 0 }, { 255, 255, 255 }, BLINK },
+  [31] = { "Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 }, BLINK },
+  [32] = { "Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 }, HALVES },
+  [33] = { "Lime Green", { 51, 255, 0 }, { 51, 255, 0 }, SOLID },
+  [34] = { "Lime Green/White Half-Arm", { 51, 255, 0 }, { 255, 255, 255 }, HALVES },
+  [35] = { "Yellow", { 255, 129, 0 }, { 255, 129, 0 }, SOLID },
+  [36] = { "Yellow, White Blinking", { 255, 129, 0 }, { 255, 255, 255 }, BLINK },
+  [37] = { "Yellow Half-Arm", { 255, 129, 0 }, { 9, 8, 0 }, HALVES },
+  [38] = { "Amber", { 255, 48, 0 }, { 255, 48, 0 }, SOLID },
+  [39] = { "Amber, White Blinking", { 255, 48, 0 }, { 255, 255, 255 }, BLINK },
+  [40] = { "Amber Half-Arm", { 255, 48, 0 }, { 9, 1, 0 }, HALVES },
+  [41] = { "Orange", { 255, 24, 0 }, { 255, 24, 0 }, SOLID },
+  [42] = { "Orange, White Blinking", { 255, 24, 0 }, { 255, 255, 255 }, BLINK },
+  [43] = { "Salmon", { 255, 7, 0 }, { 255, 7, 0 }, SOLID },
+  [44] = { "Salmon, White Blinking", { 255, 7, 0 }, { 255, 255, 255 }, BLINK },
+  [45] = { "Pink", { 255, 0, 77 }, { 255, 0, 77 }, SOLID },
+  [46] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
+  [47] = { "Pink, White Body", { 255, 0, 77 }, { 255, 255, 255 }, SOLID },
+  [48] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
+  [49] = { "Pink Half-Arm", { 255, 0, 77 }, { 0, 0, 0 }, HALVES },
+  [50] = { "Hot Pink", { 239, 8, 255 }, { 239, 8, 255 }, SOLID },
+  [51] = { "Hot Pink, White Blinking", { 239, 8, 255 }, { 255, 255, 255 }, BLINK },
+  [52] = { "Red/White Alternating", { 255, 0, 0 }, { 255, 255, 255 }, SWAP },
+  [53] = { "Blue/Yellow Alternating", { 0, 51, 255 }, { 255, 129, 0 }, SWAP },
+  [54] = { "Red/Blue Half-Arm", { 255, 0, 0 }, { 0, 51, 255 }, HALVES },
+  [55] = { "Red/White X", { 255, 0, 0 }, { 255, 255, 255 }, CROSS },
+  [56] = { "Blue/Yellow X", { 0, 51, 255 }, { 255, 129, 0 }, CROSS },
+  [57] = { "Red/Blue X", { 255, 0, 0 }, { 0, 51, 255 }, CROSS },
+  [58] = { "Purple/Yellow Half-Arm", { 255, 0, 255 }, { 255, 129, 0 }, HALVES },
+  [59] = { "Purple/Yellow X", { 255, 0, 255 }, { 255, 129, 0 }, CROSS },
+  [60] = { "Green/White X", { 51, 255, 0 }, { 255, 255, 255 }, CROSS },
+  [61] = { "Green/Blue X", { 0, 51, 255 }, { 0, 255, 0 }, CROSS },
+  [62] = { "White Disco", { 255, 255, 255 }, { 255, 255, 255 }, DISCO },
+  [63] = { "Green Disco", { 0, 255, 0 }, { 0, 255, 0 }, DISCO },
+  [64] = { "Blue Disco", { 0, 51, 255 }, { 0, 51, 255 }, DISCO },
+  [65] = { "Green/Blue Disco", { 0, 255, 0 }, { 0, 51, 255 }, DISCO },
+  [66] = { "White Starlight", { 255, 255, 255 }, { 255, 255, 255 }, SPARKLE },
+  [68] = { "Red, Dimmed", { 64, 0, 0 }, { 64, 0, 0 }, SOLID },
+  [69] = { "White, Dimmed", { 64, 64, 64 }, { 64, 64, 64 }, SOLID },
+  [70] = { "Purple/White Half-Arm", { 255, 0, 255 }, { 255, 255, 255 }, HALVES },
+  [71] = { "Yellow/Orange Half-Arm", { 255, 129, 0 }, { 255, 24, 0 }, HALVES },
+  [72] = { "Orange/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 }, HALVES },
+  [73] = { "Light Blue/White Half-Arm", { 0, 220, 241 }, { 255, 255, 255 }, HALVES },
+  [74] = { "Green/Yellow Half-Arm", { 0, 255, 0 }, { 255, 129, 0 }, HALVES },
 }
+
+for _, color in pairs(COLORS) do
+  for part = 2, 3 do
+    color[part] = rgb(color[part][1], color[part][2], color[part][3])
+  end
+end
 
 -- ------------------------------ frames, see vtx_remote.h, ec_remote.h and ec_settings.h
 
@@ -265,9 +292,14 @@ local function changeEc(setting, value)
   start({ setting = setting, value = value }, { EC_SET, setting, value })
 end
 
-local function finish(text)
+-- With a text when it did not work. When it did, the button has turned green.
+local function finish(problem)
   request = nil
-  say(text)
+  if problem then
+    say(problem)
+  else
+    note = nil
+  end
 end
 
 -- Why nothing can come back from the receiver, nil when no reason is known.
@@ -312,7 +344,7 @@ local function handleStatus(data)
   elseif has(BUSY) then
     say("Waiting for the VTX")
   elseif has(CONFIRMED) then
-    finish("Done, confirmed by the VTX")
+    finish()
   end
 end
 
@@ -323,12 +355,11 @@ local function handleEcResult(data)
     return
   elseif result ~= 0 then
     finish(EC_RESULTS[result] or ("Error " .. result))
+    return
   elseif request.setting == PILOT_MODE then
     pilotMode = request.value
-    finish("Done, the EC saves it and restarts")
-  else
-    finish("Done, the EC passed it on to the LEDs")
   end
+  finish()
 end
 
 local function readAnswers()
@@ -501,19 +532,12 @@ local function currentColor()
   return leds and COLORS[leds.color] and leds.color
 end
 
--- The first color follows the last one.
-local function setNextColor()
-  local color = currentColor() or LAST_COLOR
-  repeat
-    color = color < LAST_COLOR and color + 1 or FIRST_COLOR
-  until COLORS[color]
-  setColor(color)
-end
+local previewed = FIRST_COLOR -- the color of the drone on the color page
 
 local function openColors()
-  local color = currentColor()
+  previewed = currentColor() or previewed
   for i = 1, #colorPage do
-    if color and colorPage[i].color == color then
+    if colorPage[i].color == previewed then
       cursor[colorPage] = i
     end
   end
@@ -550,7 +574,6 @@ local function makeLedPage()
                  action = function() setColor(pilots[shownPilot].color) end })
   local buttons = {
     { text = "LEDs", switch = "LEDs", action = function() toggle("LEDs") end },
-    { text = "Next color", action = setNextColor },
     { text = "All colors", action = openColors },
     { text = "Pilot mode ON", pilotMode = 1, action = function() changeEc(PILOT_MODE, 1) end },
     { text = "Pilot mode OFF", pilotMode = 0, action = function() changeEc(PILOT_MODE, 0) end },
@@ -558,23 +581,22 @@ local function makeLedPage()
   }
   for i = 1, #buttons do
     local button = buttons[i]
-    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 32, 130, 28, 2
+    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 39, 130, 33, 2
     add(ledPage, button)
   end
 end
 
 local function makeColorPage()
-  local function addCell(button)
-    local column, row = #colorPage % 12, math.floor(#colorPage / 12)
-    button.x, button.y, button.w, button.h, button.row = 8 + column * 39, 40 + row * 32, 35, 26, row + 1
-    add(colorPage, button)
-  end
   for color = FIRST_COLOR, LAST_COLOR do
     if COLORS[color] then
-      addCell({ color = color, action = function() setColor(color) end })
+      local column, row = #colorPage % 9, math.floor(#colorPage / 9)
+      add(colorPage, { x = 246 + column * 26, y = 38 + row * 25, w = 22, h = 21, margin = 2, row = row + 1,
+                       color = color, action = function() setColor(color) end })
     end
   end
-  addCell({ text = "Back", action = function() open(ledPage) end })
+  add(colorPage, { x = 8, y = 204, w = 136, h = 28, row = 9, text = "Set color", isPreviewed = true,
+                   action = function() setColor(previewed) end })
+  add(colorPage, { x = 150, y = 204, w = 80, h = 28, row = 9, text = "Back", action = function() open(ledPage) end })
 end
 
 local function isVisible(button)
@@ -602,7 +624,7 @@ local function stateOf(button)
   if button.pilotMode then
     return button.pilotMode == pilotMode and "confirmed" or nil
   end
-  local color = button.isPilot and pilots[shownPilot].color or button.color
+  local color = button.isPilot and pilots[shownPilot].color or button.isPreviewed and previewed or button.color
   if color then
     if request and request.setting == COLOR then
       return request.value == color and "wanted" or nil
@@ -633,10 +655,6 @@ local function drawSlanted(x, y, w, h, slant, color)
   lcd.drawFilledRectangle(left, y, right - left + 1, h, color)
 end
 
-local function colorOf(part)
-  return lcd.RGB(part[1], part[2], part[3])
-end
-
 local pictures = {} -- by pilot: a bitmap, or false when there is none
 local hasLoaded     -- one picture per run() at most, because the SD card is slow
 
@@ -657,8 +675,8 @@ local function drawPilot(pilot, x, y, w, h, percent)
   end
   local stripe = math.floor(h / 4)
   lcd.drawFilledRectangle(x, y, w, h, BUTTON)
-  lcd.drawFilledRectangle(x, y, w, stripe, colorOf(COLORS[pilot.color][2]))
-  lcd.drawFilledRectangle(x, y + h - stripe, w, stripe, colorOf(COLORS[pilot.color][3]))
+  lcd.drawFilledRectangle(x, y, w, stripe, COLORS[pilot.color][2])
+  lcd.drawFilledRectangle(x, y + h - stripe, w, stripe, COLORS[pilot.color][3])
   lcd.drawText(x + math.floor(w / 2), y + math.floor(h / 2) - 10, pilot.name,
                CENTER + (percent < 100 and SMLSIZE or 0) + WHITE)
 end
@@ -676,14 +694,79 @@ local function drawPilots(card, frame, isSelected)
   lcd.drawFilledTriangle(312, 168, 288, 154, 288, 182, arrow)
 end
 
+-- Four corners in a circle, as they come from the drawing below.
+local function drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, color)
+  lcd.drawFilledTriangle(x1, y1, x2, y2, x3, y3, color)
+  lcd.drawFilledTriangle(x1, y1, x3, y3, x4, y4, color)
+end
+
+-- A piece of a diagonal arm: from one distance to the other, both along x and y.
+local function drawArm(x, y, right, down, from, to, thickness, color)
+  local t = thickness
+  drawQuad(x + right * (from + t), y + down * (from - t), x + right * (to + t), y + down * (to - t),
+           x + right * (to - t), y + down * (to + t), x + right * (from - t), y + down * (from + t), color)
+end
+
+-- Colors of the inner and the outer half of an arm (1 to 4) at a step of the pattern.
+local function armColors(color, arm, step)
+  local first, second, pattern = color[2], color[3], color[4]
+  if (pattern == SWAP or pattern == CROSS or pattern == HALVES) and step % 2 == 1 then
+    first, second = second, first
+  end
+  if pattern == HALVES then
+    return first, second
+  elseif pattern == CROSS and (arm == 2 or arm == 3) then
+    return second, second
+  elseif pattern == DISCO and step % 2 == 1 then
+    return LED_OFF, LED_OFF
+  elseif pattern == SPARKLE then
+    return (arm + step) % 3 > 0 and first or LED_OFF, (arm * 2 + step) % 3 > 0 and first or LED_OFF
+  end
+  return first, first
+end
+
+-- Color of a piece of the body (1 to 5).
+local function bodyColor(color, piece, step)
+  local pattern = color[4]
+  if pattern == SWAP and step % 2 == 1 then
+    return color[2]
+  elseif (pattern == BLINK and step % 2 == 1)
+      or ((pattern == DISCO or pattern == SPARKLE) and (piece * 2 + step) % 3 == 0) then
+    return LED_OFF
+  end
+  return color[3]
+end
+
+-- The drone from above, its nose up. The patterns are slower than the real ones.
+local function drawDrone(x, y, color)
+  local ARM, PROPELLER = 58, 25
+  local step = math.floor(getTime() / 35)
+  for arm = 1, 4 do
+    local right, down = arm % 2 == 1 and -1 or 1, arm < 3 and -1 or 1
+    local inner, outer = armColors(color, arm, step)
+    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, PROPELLER, LED_OFF)
+    lcd.drawCircle(x + right * ARM, y + down * ARM, PROPELLER, STRIPE)
+    drawArm(x, y, right, down, 8, ARM + 3, 6, BUTTON)
+    drawArm(x, y, right, down, 14, 32, 3, inner)
+    drawArm(x, y, right, down, 34, 52, 3, outer)
+    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, 5, STRIPE)
+  end
+  drawQuad(x - 10, y - 40, x + 10, y - 40, x + 17, y - 28, x - 17, y - 28, BUTTON)
+  lcd.drawFilledRectangle(x - 17, y - 28, 35, 62, BUTTON)
+  lcd.drawFilledCircle(x, y - 34, 4, RED) -- the camera
+  for piece = 1, 5 do
+    lcd.drawFilledRectangle(x - 11, y - 35 + piece * 11, 23, 9, bodyColor(color, piece, step))
+  end
+end
+
 local function drawColor(button, frame)
   local half = math.floor(button.w / 2)
   if frame then
     lcd.drawFilledRectangle(button.x - 3, button.y - 3, button.w + 6, button.h + 6, frame)
     lcd.drawFilledRectangle(button.x - 1, button.y - 1, button.w + 2, button.h + 2, BACKGROUND)
   end
-  lcd.drawFilledRectangle(button.x, button.y, half, button.h, colorOf(COLORS[button.color][2]))
-  lcd.drawFilledRectangle(button.x + half, button.y, button.w - half, button.h, colorOf(COLORS[button.color][3]))
+  lcd.drawFilledRectangle(button.x, button.y, half, button.h, COLORS[button.color][2])
+  lcd.drawFilledRectangle(button.x + half, button.y, button.w - half, button.h, COLORS[button.color][3])
 end
 
 local function drawButton(button, isSelected)
@@ -728,7 +811,7 @@ local function headline()
   if page == ledPage then
     return pilots[shownPilot].title
   elseif page == colorPage then
-    return "All colors: arms and body"
+    return "All colors"
   elseif status == nil then
     return "Reading the VTX"
   elseif isOutdated() then
@@ -758,8 +841,10 @@ local function footer()
     return pilots[shownPilot].name .. ": " .. COLORS[pilots[shownPilot].color][1] .. ".  Tap or ENTER to choose"
   elseif page == ledPage and currentColor() then
     return "Color of the LEDs: " .. COLORS[currentColor()][1]
-  elseif page == colorPage and page[cursor[page]].color then
-    return COLORS[page[cursor[page]].color][1]
+  elseif page == colorPage then
+    return COLORS[previewed][1] .. ".  Tap again or ENTER to set it"
+  elseif request then
+    return "Sending"
   end
   return describeState()
 end
@@ -783,7 +868,7 @@ local function drawBackground()
   drawRedSide(0, 31, DARK_RED)
   drawRedSide(32, 237, RED)
   if page == colorPage then
-    lcd.drawFilledRectangle(0, 32, LCD_W, 206, BACKGROUND) -- red would hide some of them
+    lcd.drawFilledRectangle(0, 32, LCD_W, 206, BACKGROUND)
   end
   lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
 end
@@ -792,12 +877,14 @@ end
 
 local function draw()
   drawBackground()
-  lcd.drawText(32, 6, "CTM VTX", BOLD + WHITE)
+  lcd.drawText(32, 6, "DRL Race Deck", BOLD + WHITE)
   lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)
   if page == mainPage then
     for row = 1, #BANDS do
       lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], BOLD + WHITE)
     end
+  elseif page == colorPage then
+    drawDrone(119, 117, COLORS[previewed])
   elseif page == keypad then
     lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
     lcd.drawText(30, 110, "MHz", WHITE)
@@ -813,6 +900,11 @@ end
 
 -- ----------------------------------------------------------------------- input
 
+local function select(index)
+  cursor[page] = index
+  previewed = page[index].color or previewed
+end
+
 -- On the LED page the wheel stays with the pilots or with the buttons, PAGE changes between them.
 local function move(direction)
   local index = cursor[page]
@@ -823,7 +915,7 @@ local function move(direction)
   repeat
     index = (index - 1 + direction) % #page + 1
   until isVisible(page[index]) and not page[index].isPilot
-  cursor[page] = index
+  select(index)
 end
 
 -- To the first button of the next row, or of the previous one.
@@ -832,22 +924,29 @@ local function moveRow(direction)
   local row = (page[cursor[page]].row - 1 + direction) % rows + 1
   for i = 1, #page do
     if page[i].row == row then
-      cursor[page] = i
+      select(i)
       return
     end
   end
 end
 
 local function press(index)
-  cursor[page] = index
+  select(index)
   page[index].action()
 end
 
+-- The first tap on a color only shows it.
 local function touched(x, y)
   for i = 1, #page do
     local b = page[i]
-    if isVisible(b) and x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h then
-      press(i)
+    local margin = b.margin or 0
+    if isVisible(b) and x >= b.x - margin and x < b.x + b.w + margin
+        and y >= b.y - margin and y < b.y + b.h + margin then
+      if b.color and b.color ~= previewed then
+        select(i)
+      else
+        press(i)
+      end
       return
     end
   end
@@ -860,7 +959,9 @@ end
 local function handleEvent(event, touchState)
   if event == nil or event == 0 then
     return false
-  elseif event == EVT_VIRTUAL_EXIT then
+  end
+  note = nil -- the user has moved on
+  if event == EVT_VIRTUAL_EXIT then
     if page == mainPage then
       return true
     end

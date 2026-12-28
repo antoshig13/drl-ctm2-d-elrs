@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Runs both uploaders against the receiver's update code, over a link that loses frames.
 
-usage: test_uploaders.py libfirmware_update.so      (needs: pip install lupa)
+usage: test_uploaders.py libfirmware_update.so [folder for pictures of the screen]      (needs: pip install lupa)
 """
 import collections
 import ctypes
+import math
 import pathlib
 import random
 import struct
 import sys
 
 import lupa
+
+from fake_screen import Screen
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -73,24 +76,24 @@ class UsbPort:
         self.receiver.push(data)
 
 
-class EdgeTx:
+class EdgeTx(Screen):
     """The functions of EdgeTX that the script uses."""
 
     def __init__(self, receiver, image):
         self.receiver = receiver
         self.image = image
         self.position = 0
-        self.texts = []
         self.lua = lupa.LuaRuntime(encoding="latin-1", unpack_returned_tuples=True)
+        super().__init__(self.lua)
         environment = self.lua.globals()
+        self.lua.execute("math.atan2 = math.atan2 or math.atan")  # EdgeTX has the older Lua
         environment.bit32 = self.lua.execute(BIT32)
         environment.getTime = lambda: int(receiver.now_s * 100)
         environment.crossfireTelemetryPush = self._push
         environment.crossfireTelemetryPop = self._pop
-        environment.lcd = self.lua.table(clear=self.texts.clear, drawText=lambda x, y, text, flags: self.texts.append(text))
         environment.io = self.lua.table(open=lambda path, mode: image is not None, close=lambda file: None,
                                         seek=self._seek, read=self._read)
-        self.script = self.lua.execute((TOOLS / "edgetx" / "ctmupd.lua").read_text())
+        self.script = self.lua.execute((TOOLS / "edgetx" / "pitstop.lua").read_text())
 
     def _seek(self, _file, position):
         self.position = position
@@ -113,12 +116,20 @@ class EdgeTx:
         frame = self.receiver.answers.popleft()
         return frame[2], self.lua.table(*frame[3:-1])
 
-    def run(self, limit_s=3600):
+    def run(self, limit_s=3600, on_picture=lambda: None):
         self.script.init()
-        while "Press EXIT" not in self.texts and self.receiver.now_s < limit_s:
+        self.script.run(0)
+        while "Press RTN" not in self.texts() and self.receiver.now_s < limit_s:
             self.receiver.pass_time(0.03)
             self.script.run(0)
-        return self.texts[1]
+            on_picture()
+        return self.texts()[2]
+
+    def drone(self):
+        """Where it is on the course: in the middle of its four propellers."""
+        rings = [item[1:3] for item in self.drawn if item[0] == "ring"]
+        assert len(rings) == 4
+        return tuple(sum(axis) / 4 for axis in zip(*rings))
 
 
 # EdgeTX has this library, the Lua version used here may not.
@@ -165,6 +176,39 @@ def test_edgetx_script(library):
         print(f"   {loss:2d} % loss: {receiver.now_s:.0f} s, '{text}'")
 
 
+def test_drone_flies_the_course(library):
+    receiver = Receiver(library, 0)
+    radio, positions = EdgeTx(receiver, make_image()), []
+    radio.run(on_picture=lambda: positions.append(radio.drone()))
+    steps = [math.dist(a, b) for a, b in zip(positions, positions[1:])]
+    assert math.dist(positions[0], (24, 210)) < 2 and math.dist(positions[-1], (424, 132)) < 30, "start and finish"
+    assert max(steps) < 45 and sum(steps) > 700, "it does not jump, and takes the whole course"
+
+
+def test_edgetx_script_on_a_small_screen(library):
+    radio = EdgeTx(Receiver(library, 0), None)
+    globals_ = radio.lua.globals()
+    globals_.LCD_W, globals_.LCD_H, globals_.lcd.RGB = 128, 64, None
+    globals_.lcd.clear = lambda: None
+    script = radio.lua.execute((TOOLS / "edgetx" / "pitstop.lua").read_text())
+    script.init()
+    script.run(0)
+    assert radio.texts()[0] == "RX firmware updater" and "Missing" in radio.texts()[1]
+
+
+def save_pictures(library, folder):
+    for name, progress in (("start", 0), ("halfway", 0.55)):
+        radio = EdgeTx(Receiver(library, 0), make_image())
+        radio.run(on_picture=lambda: None, limit_s=0)
+        while f"Sending {progress * 100:.0f} %" not in radio.texts():
+            radio.receiver.pass_time(0.03)
+            radio.script.run(0)
+        radio.save_picture(folder / f"update-{name}.png")
+    radio = EdgeTx(Receiver(library, 0), make_image())
+    assert "Done" in radio.run()
+    radio.save_picture(folder / "update-finish.png")
+
+
 def test_edgetx_script_reports_errors(library):
     assert "another receiver" in EdgeTx(Receiver(library, 0), make_image(product=1)).run()
     assert "Missing" in EdgeTx(Receiver(library, 0), None).run()
@@ -176,10 +220,12 @@ def test_edgetx_script_reports_errors(library):
 
 def main():
     random.seed(1)
-    for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script,
-                 test_edgetx_script_reports_errors):
+    for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script, test_drone_flies_the_course,
+                 test_edgetx_script_on_a_small_screen, test_edgetx_script_reports_errors):
         test(sys.argv[1])
         print("ok", test.__name__)
+    if len(sys.argv) > 2:
+        save_pictures(sys.argv[1], pathlib.Path(sys.argv[2]))
 
 
 if __name__ == "__main__":

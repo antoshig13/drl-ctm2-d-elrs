@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs the VTX script of the radio against the receiver's code and a simulated VTX, over a slow link with loss.
+"""Runs DRL Race Deck, the script of the radio, against the receiver's code and a simulated VTX, over a slow link with loss.
 
-usage: test_vtx_script.py libvtx.so [folder for pictures of the screen [the SD card's SCRIPTS/CTMVTX folder]]
+usage: test_race_deck.py libvtx.so [folder for pictures of the screen [the SD card's SCRIPTS/RACEDECK folder]]
 
 Needs `pip install lupa`, and pillow for the pictures.
 """
@@ -15,17 +15,14 @@ import sys
 import lupa
 
 from dan_frames import dan_frame, split_dan_frames
+from fake_screen import COLORS, Screen
 from test_uploaders import BIT32, TOOLS, usb_update
 
 # In EdgeTX 2.6.0 for the TX16S. The numbers do not matter, only that they are different.
 EVENTS = {name: number for number, name in enumerate(
     ("EVT_VIRTUAL_NEXT", "EVT_VIRTUAL_PREV", "EVT_VIRTUAL_NEXT_PAGE", "EVT_VIRTUAL_PREV_PAGE", "EVT_VIRTUAL_ENTER",
      "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST", "EVT_TOUCH_SLIDE"), start=1)}
-COLORS = {"BLACK": 0x000000, "WHITE": 0xFFFFFF}
-BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xFFD21E, 0x2ECC71  # what the script makes of them with lcd.RGB
-FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27, "BOLD": 1 << 28,
-         "SMLSIZE": 1 << 29}
-WIDTH, HEIGHT = 480, 272
+BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xD0AC10, 0x2ECC71  # what the script makes of them with lcd.RGB
 
 
 class FakeVtx(ctypes.Structure):
@@ -150,63 +147,36 @@ class Picture:
             self.size = self.image.size
 
 
-class Radio:
+class Radio(Screen):
     """The part of EdgeTX that the script uses. Anything else makes the script fail."""
 
     def __init__(self, receiver, pictures=None, seasons=None):
         self.receiver = receiver
-        self.pictures = pictures  # what is in /SCRIPTS/CTMVTX/ on the SD card, None for no such folder
+        self.pictures = pictures  # what is in /SCRIPTS/RACEDECK/ on the SD card, None for no such folder
         self.opened = []
-        self.drawn = []
         self.lua = lupa.LuaRuntime(encoding="latin-1", unpack_returned_tuples=True)
+        super().__init__(self.lua)
         environment = self.lua.globals()
         environment.bit32 = self.lua.execute(BIT32)
         environment.getTime = lambda: 5000 + receiver.now_ms // 10
         environment.crossfireTelemetryPush = self._push
         environment.crossfireTelemetryPop = self._pop
-        environment.LCD_W, environment.LCD_H = WIDTH, HEIGHT
-        for name, value in {**EVENTS, **COLORS, **FLAGS}.items():
+        for name, value in EVENTS.items():
             environment[name] = value
-        environment.lcd = self.lua.table(clear=self._clear, drawText=self._text, drawFilledRectangle=self._rectangle,
-                                         drawFilledTriangle=self._triangle, drawBitmap=self._bitmap,
-                                         RGB=lambda r, g, b: r << 16 | g << 8 | b)
         environment.Bitmap = self.lua.table(open=self._open_picture, getSize=lambda picture: picture.size)
-        code = (TOOLS / "edgetx" / "ctmvtx.lua").read_text()
+        code = (TOOLS / "edgetx" / "racedeck.lua").read_text()
         if seasons:
             code = re.sub(r"(?s)(local SEASONS = \{).*?\n\}", rf"\1 {seasons} }}", code, count=1)
         self.script = self.lua.execute(code)
         self.script.init()
         self.event()
 
-    def _clear(self, color):
-        self.drawn = [("rectangle", 0, 0, WIDTH, HEIGHT, color)]
-
-    def _rectangle(self, x, y, w, h, color):
-        assert all(isinstance(value, int) for value in (x, y, w, h))
-        assert x >= 0 and y >= 0 and x + w <= WIDTH and y + h <= HEIGHT, f"{x} {y} {w} {h} is not on the screen"
-        self.drawn.append(("rectangle", x, y, w, h, color))
-
-    def _triangle(self, *arguments):
-        *corners, color = arguments
-        assert len(corners) == 6 and all(isinstance(value, int) for value in corners)
-        assert all(0 <= x < WIDTH for x in corners[::2]) and all(0 <= y < HEIGHT for y in corners[1::2]), corners
-        self.drawn.append(("triangle", *corners, color))
-
     def _open_picture(self, path):
-        assert path.startswith("/SCRIPTS/CTMVTX/")
+        assert path.startswith("/SCRIPTS/RACEDECK/")
         self.opened.append(path)
         if self.pictures is None:
             return Picture(None)
-        return Picture(self.pictures / path.removeprefix("/SCRIPTS/CTMVTX/"))
-
-    def _bitmap(self, picture, x, y, percent):
-        w, h = (side * percent // 100 for side in picture.size)
-        assert x >= 0 and y >= 0 and x + w <= WIDTH and y + h <= HEIGHT
-        self.drawn.append(("picture", x, y, w, h, picture))
-
-    def _text(self, x, y, text, flags):
-        assert isinstance(x, int) and isinstance(y, int)
-        self.drawn.append(("text", x, y, text, flags))
+        return Picture(self.pictures / path.removeprefix("/SCRIPTS/RACEDECK/"))
 
     def _push(self, frame_type, payload):
         if not self.receiver.is_crossfire:
@@ -232,9 +202,6 @@ class Radio:
         return False
 
     # ------------------------------------------------------------ what a person sees and does
-
-    def texts(self):
-        return [item[3] for item in self.drawn if item[0] == "text"]
 
     def headline(self):
         return self.texts()[1]
@@ -268,7 +235,7 @@ class Radio:
 
     def tap_color(self, number):
         index = [color for color in range(3, 75) if color != 67].index(number)
-        self.event("EVT_TOUCH_TAP", (8 + index % 12 * 39 + 15, 40 + index // 12 * 32 + 15))
+        self.event("EVT_TOUCH_TAP", (246 + index % 9 * 26 + 10, 38 + index // 9 * 25 + 10))
         self.event()
 
     def turn_to(self, text):
@@ -285,36 +252,11 @@ class Radio:
         self.event("EVT_VIRTUAL_ENTER")
         self.event()
 
-    def save_picture(self, path):
-        from PIL import Image, ImageDraw, ImageFont
-        scale = 2
-        image = Image.new("RGB", (WIDTH * scale, HEIGHT * scale))
-        draw = ImageDraw.Draw(image)
-        for item in self.drawn:
-            if item[0] == "rectangle":
-                _, x, y, w, h, color = item
-                draw.rectangle((x * scale, y * scale, (x + w) * scale - 1, (y + h) * scale - 1), fill=f"#{color:06X}")
-                continue
-            if item[0] == "picture":
-                _, x, y, w, h, picture = item
-                image.paste(picture.image.resize((w * scale, h * scale)), (x * scale, y * scale))
-                continue
-            if item[0] == "triangle":
-                corners = [(item[i] * scale, item[i + 1] * scale) for i in (1, 3, 5)]
-                draw.polygon(corners, fill=f"#{item[7]:06X}")
-                continue
-            _, x, y, text, flags = item
-            size = next((size for name, size in (("DBLSIZE", 32), ("MIDSIZE", 24), ("SMLSIZE", 12))
-                         if flags & FLAGS[name]), 16)
-            anchor = "ma" if flags & FLAGS["CENTER"] else "ra" if flags & FLAGS["RIGHT"] else "la"
-            draw.text((x * scale, y * scale), text, fill=f"#{flags & 0xFFFFFF:06X}", anchor=anchor,
-                      font=ImageFont.truetype("DejaVuSans-Bold.ttf" if flags & FLAGS["BOLD"] else "DejaVuSans.ttf",
-                                              size * scale))
-        image.save(path)
-
 
 def is_done(radio):
-    return lambda: "Done" in radio.message()
+    """The message is gone as soon as it worked. When it did not, there is another one."""
+    others = ("Sending", "Waiting", "No answer", "The change", "The EC", "The VTX", "Refused")
+    return lambda: not radio.message().startswith(others)
 
 
 def test_channel_by_touch(library):
@@ -446,8 +388,8 @@ def test_led_changes_do_not_starve_the_vtx(library):
     radio = Radio(Receiver(library))
     radio.wait(12)
     radio.tap("LEDs")
-    for _ in range(8):
-        radio.tap("Next color")
+    for state in ("ON", "OFF") * 4:
+        radio.tap("LEDs " + state)
         radio.wait(4)
     radio.tap("Back")
     assert radio.headline() == "E3  5665 MHz  ON" and radio.color_of("VTX ON") == CONFIRMED
@@ -525,18 +467,33 @@ def test_color_page(library):
     radio.wait(12)
     radio.tap("LEDs")
     radio.tap("All colors")
-    for number, name in ((3, "Red"), (66, "White Starlight"), (68, "Red, Dimmed"), (74, "Green/Yellow Half-Arm")):
+    for number, name in ((66, "White Starlight"), (68, "Red, Dimmed"), (74, "Green/Yellow Half-Arm"), (3, "Red")):
         radio.tap_color(number)
+        assert radio.message().startswith(name + ".")
+        radio.wait(6)
+        assert not receiver.ec_lines, "the first tap only shows it"
+        assert radio.color_of("Set color") == BUTTON
+        if number < 70:
+            radio.tap_color(number)
+        else:
+            radio.tap("Set color")
+        assert radio.color_of("Set color") == WANTED and radio.message() == "Sending"
         assert take_line(radio) == f"led color {number}"
-        assert radio.message() == name
+        assert radio.color_of("Set color") == CONFIRMED
     radio.tap("Back")
-    radio.choose("Next color")
-    assert take_line(radio) == "led color 3", "the first one follows the last one"
     radio.choose("All colors")
-    assert radio.message() == "Red", "starts at the current one"
+    assert radio.message().startswith("Red."), "starts at the current one"
     radio.event("EVT_VIRTUAL_NEXT")
     radio.event("EVT_VIRTUAL_ENTER")
+    radio.event()
+    assert radio.message() == "Sending"
+    radio.event("EVT_VIRTUAL_NEXT")
+    radio.event()
+    assert radio.message().startswith("Red Half-Arm."), "the message is gone when the wheel turns"
     assert take_line(radio) == "led color 4"
+    radio.event("EVT_VIRTUAL_NEXT_PAGE")
+    radio.event()
+    assert radio.message().startswith("Purple.")
     assert radio.event("EVT_VIRTUAL_EXIT") == 0
     radio.event()
     assert radio.headline().startswith("Season"), "back at the LEDs"
@@ -556,7 +513,7 @@ def test_pictures_are_opened_once(library):
         assert len(radio.opened) <= before + 1, "one at a time"
         radio.event()
         radio.event()
-    assert len(radio.opened) == 12 == len(set(radio.opened)) and "/SCRIPTS/CTMVTX/2025/mckfpv.png" in radio.opened
+    assert len(radio.opened) == 12 == len(set(radio.opened)) and "/SCRIPTS/RACEDECK/2025/mckfpv.png" in radio.opened
 
 
 def test_pilot_mode(library):
@@ -567,7 +524,7 @@ def test_pilot_mode(library):
     for button, line in (("Pilot mode ON", "set pilot_mode 1"), ("Pilot mode OFF", "set pilot_mode 0")):
         radio.tap(button)
         assert radio.color_of(button) == WANTED
-        assert radio.wait(20, is_done(radio)) and "restarts" in radio.message(), radio.message()
+        assert radio.wait(20, is_done(radio)), radio.message()
         assert take_line(radio, False) == line and radio.color_of(button) == CONFIRMED
     assert radio.color_of("Pilot mode ON") != CONFIRMED
     assert receiver.vtx.tune_count == 0 and radio.event("EVT_VIRTUAL_EXIT") == 0
@@ -593,7 +550,7 @@ def test_leds_when_it_does_not_work(library):
     radio.wait(6)
 
     receiver.code.ec_remote_handle = lambda *_: False  # firmware 1.1
-    radio.tap("Next color")
+    radio.tap("LEDs ON")
     assert radio.wait(35, lambda: "1.4.0" in radio.message()), radio.message()
 
 
@@ -602,7 +559,7 @@ def test_led_steps_are_not_repeated(library):
         radio = Radio(Receiver(library, 30))
         radio.wait(15)
         radio.tap("LEDs")
-        radio.tap("Next color")
+        radio.event("EVT_VIRTUAL_ENTER")  # the first pilot
         is_confirmed = radio.wait(45, is_done(radio))
         colors = [line for line in radio.receiver.ec_lines if line.startswith("led color")]
         assert len(colors) == 1 if is_confirmed else len(colors) <= 1
@@ -704,6 +661,7 @@ def save_pictures(library, folder, pictures=None):
     radio.wait(6)
     radio.save_picture(folder / "led-page.png")
     radio.tap("All colors")
+    radio.wait(0.35)  # the other half of the pattern
     radio.save_picture(folder / "color-page.png")
 
 

@@ -1,6 +1,6 @@
 /*
  * The video channels that the receiver knows by name, in MHz. Edit, rebuild, flash,
- * and make the same change in tools/edgetx/ctmvtx.lua.
+ * and make the same change in tools/edgetx/racedeck.lua.
  *
  * All of them have to be between USER_VTX_MIN_MHZ and USER_VTX_MAX_MHZ, which are
  * in user_config.h. Check which ones you may use where you fly.

@@ -58,7 +58,7 @@ that is locked, do a mass erase first (`pyocd erase --chip --target k22f`).
 `firmware/` holds the current version. After a change, raise the
 number in `config/firmware_version.h`, build, and run `python tools/release.py Debug`
 (or `Release`, or nothing after `make`) to add your build,
-and delete the old file.
+delete the old file, and rename the one that ends in `over-the-air-only.bin` to `ctm_rx.bin`.
 
 | Version | What changed |
 |---|---|
@@ -69,7 +69,7 @@ and delete the old file.
 
 Only the current version is kept here. Older ones are in the git history.
 
-Never flash a file named `_ota.bin` or `over-the-air-only.bin` over SWD. It is only for updates over the air and
+Never flash a file named `_ota.bin`, `over-the-air-only.bin` or `ctm_rx.bin` over SWD. It is only for updates over the air and
 does not start from address 0.
 
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
@@ -140,10 +140,10 @@ flash has to be over SWD.
 
 **With an EdgeTX radio**
 
-1. Copy `tools/edgetx/ctmupd.lua` and your `elrs-rx-mk22_ota.bin`, renamed to
+1. Copy `tools/edgetx/pitstop.lua` and your `elrs-rx-mk22_ota.bin`, renamed to
    `ctm_rx.bin`, to `/SCRIPTS/TOOLS/` on the SD card.
 2. Connect to the receiver, disarm, keep both close together.
-3. Start *CTM RX update* from the Tools page.
+3. Start *DRL OTA Pit Stop* from the Tools page.
 
 **With a computer,** if the USB port of your transmitter module accepts CRSF:
 
@@ -180,7 +180,7 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
     make test                                  # needs only gcc
     make -C tests ELRS=<ExpressLRS clone>      # compares with the original code
     make -C tests uploaders                    # needs: pip install lupa
-    make -C tests vtx-script                   # needs: pip install lupa
+    make -C tests race-deck                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 
 ## Licence

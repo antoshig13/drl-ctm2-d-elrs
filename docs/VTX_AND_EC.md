@@ -26,9 +26,9 @@ Keep the VTX cool, for example with a fan.
 6. Do the same from the radio with the script below. Then arm without propellers and check that a change
    is refused.
 7. On the EC's USB console type `dan_ping 10`. `PING RESPONSE` means that the Dan link works in both directions.
-8. Press *Next color* on the LED page. The LEDs should change. Press *Pilot mode ON*: the EC restarts, and `info` on its
+8. Choose a pilot on the LED page. The LEDs should change. Press *Pilot mode ON*: the EC restarts, and `info` on its
    USB console should then show `Pilot Mode: 1`. *Pilot mode OFF* undoes it.
-   Then choose a pilot, and switch the LEDs off and on.
+   Then switch the LEDs off and on, and try some of *All colors*.
 9. Switch the radio off while armed. SBUS has to stop and the motors with it.
 
 ## Controlling the VTX
@@ -50,7 +50,7 @@ Without the last one, the picture comes back on the real drone after a moment of
 ![The script with the channel table](images/vtx-table.png)
 ![Typing a frequency](images/vtx-keypad.png)
 
-**From the radio:** copy `tools/edgetx/ctmvtx.lua` to `/SCRIPTS/TOOLS/` on the SD card and start *CTM VTX* from
+**From the radio:** copy `tools/edgetx/racedeck.lua` to `/SCRIPTS/TOOLS/` on the SD card and start *DRL Race Deck* from
 the Tools page. It needs a color screen of 480 x 272, like the TX16S, and EdgeTX 2.6 or newer. Yellow is on
 its way, green is confirmed by the VTX. *Telem Ratio* in the ELRS script must not be off. An answer takes a few
 seconds, because telemetry is slow at 100 Hz; a ratio like 1:8 makes it faster.
@@ -65,7 +65,7 @@ F4, R7 and R8. Only moving it changes the channel; its position at power-on, and
 **On the console:** `help` lists the commands.
 
 **To change** the table, the limits, the switch and its channels, edit `config/vtx_channels.h` and
-`config/user_config.h`, and the top of `ctmvtx.lua`. Check which frequencies you may use where you fly: many of the
+`config/user_config.h`, and the top of `racedeck.lua`. Check which frequencies you may use where you fly: many of the
 channels are outside the licence-free 5725 to 5875 MHz.
 
 ### Power levels
@@ -92,7 +92,7 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 
 | In the script | On the receiver's console | Line for the EC |
 |---|---|---|
-| A pilot, Next color, All colors | `led color 6` | `led color 6`, and a second later `led parameters 6 2 200 100` |
+| A pilot, All colors | `led color 6` | `led color 6`, and a second later `led parameters 6 2 200 100` |
 | LEDs OFF | `led off` | the same with color 67, which is dark |
 | LEDs ON | `led on` | the same with the last color, or 3 if there was none |
 | Pilot mode ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |

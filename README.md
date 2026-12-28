@@ -1,4 +1,6 @@
-# ExpressLRS and VTX control for the DRL CTM2-D
+# DRL Racer4 Reborn
+
+**ExpressLRS (ELRS), video and LED control for the DRL CTM2-D receiver**
 
 New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed 915 MHz receiver into an [ExpressLRS](https://www.expresslrs.org) (ELRS) 4.x receiver, and it keeps the rest of the drone working: sticks to Betaflight, DRL's own link to the flight controller board, and the video transmitter, which you can now control from your radio.
 
@@ -7,7 +9,7 @@ New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed
   <a href="https://youtube.com/shorts/cYCLn4EP-Qk"><img src="docs/images/watch-demo.svg" alt="Watch the demo on YouTube" width="480"></a>
 </p>
 
-It is an unofficial community project, not affiliated with DRL or ExpressLRS, and has been developed on one drone so far. Use it at your own risk.
+**This is an unofficial community project. It is not made by, or affiliated with, the Drone Racing League (DRL) or ExpressLRS.** It has been developed on one drone so far. Use it at your own risk.
 
 **On this page**
 
@@ -18,6 +20,7 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 - [Set up video control on the radio](#set-up-video-control-on-the-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
 - [Choose your pilot and change the LEDs](#choose-your-pilot-and-change-the-leds)
+- [Update the receiver from your radio](#update-the-receiver-from-your-radio)
 - [If something does not work](#if-something-does-not-work)
 - [More documentation](#more-documentation)
 
@@ -25,10 +28,11 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 
 - **Radio link:** ELRS 4.x at 915 MHz, up to 100 Hz, with normal ELRS binding and failsafe.
 - **Sticks:** SBUS to Betaflight, on the wiring that is already in the drone.
-- **Video:** choose one of 40 channels of the usual 5.8 GHz bands or type a frequency, set the power, and switch the VTX on or off. From an EdgeTX script, a switch, or the receiver's console.
+- **Video:** choose one of 40 channels of the usual 5.8 GHz bands or type a frequency, set the power, and switch the VTX on or off. From **DRL Race Deck**, a script for EdgeTX radios, a switch, or the receiver's console.
 - **Current frequency:** the script shows what the VTX is on when you open it.
 - **FC board:** speaks DRL's *Dan* protocol with the second processor there, so status and battery voltage still work.
-- **LEDs and pilot mode:** the same script changes them through the drone's own electronics.
+- **LEDs and pilot mode:** choose your pilot or any of DRL's 71 built-in colors in the same script.
+- **Updates over the air:** with **DRL OTA Pit Stop**, a second script for the radio.
 - **Safety:** nothing about the video or the LEDs can be changed while the drone is armed.
 
 ## How the original system works
@@ -77,7 +81,7 @@ A change on the radio takes this way, and the button only turns green when the V
 
 ```mermaid
 flowchart LR
-    LUA["CTM VTX script<br>on the radio"] <-- "CRSF" --> MOD["ELRS transmitter<br>(unmodified)"]
+    LUA["DRL Race Deck<br>on the radio"] <-- "CRSF" --> MOD["ELRS transmitter<br>(unmodified)"]
     MOD <-- "ELRS, 915 MHz" --> RX["RX with<br>this firmware"]
     RX <-- "set_freq, rd_ld, ..." --> VTX["VTX"]
 ```
@@ -106,8 +110,6 @@ flowchart LR
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
 The firmware is **[elrs-rx-mk22-v1.4.0.hex](firmware/elrs-rx-mk22-v1.4.0.hex)**.
-
-> **Still to be tried on the real drone in 1.4.0:** the pilots, the two on/off buttons, and that the VTX stays off after a power cycle.
 
 ### 1. Install pyOCD
 
@@ -195,9 +197,11 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 
 ## Set up video control on the radio
 
-1. Copy [`tools/edgetx/ctmvtx.lua`](tools/edgetx/ctmvtx.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card. Replace an older copy: the script and the firmware belong together. Also delete `ctmvtx.luac` there if it exists. The radio makes that file itself, and can keep starting the old script from it.
+1. Copy [`tools/edgetx/racedeck.lua`](tools/edgetx/racedeck.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card.
+   - **Replacing an older copy?** Also delete `racedeck.luac` there. The radio makes that file itself, and can keep starting the old script from it.
+   - **Coming from an older version?** Delete `ctmvtx.lua`, `ctmvtx.luac`, `ctmupd.lua` and `ctmupd.luac`, and rename the folder `/SCRIPTS/CTMVTX/` to `/SCRIPTS/RACEDECK/`.
 2. Switch the drone and the radio on, and wait for the steady green LED.
-3. On the radio, open **SYS > Tools > CTM VTX**.
+3. On the radio, open **SYS > Tools > DRL Race Deck**.
 
 After a few seconds, the top line shows the current frequency of the VTX.
 
@@ -209,7 +213,7 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 **Disarm first.** While the drone is armed, every change is refused.
 
-<p align="center"><img src="docs/images/vtx-table.png" alt="The CTM VTX script with the channel table, P1 to P3, and the VTX button" width="480"></p>
+<p align="center"><img src="docs/images/vtx-table.png" alt="DRL Race Deck with the channel table, P1 to P3, and the VTX button" width="480"></p>
 
 | To | Do this |
 |---|---|
@@ -249,14 +253,16 @@ Press **LEDs**, choose a pilot, and the drone's LEDs get the pilot's color. Chan
 | choose this pilot | Tap the picture, or press the wheel. The frame turns yellow, then green |
 | get to the buttons with the wheel | **PAGE**, and once more to get back to the pilots |
 | switch the LEDs off or on | Press **LEDs ON** or **LEDs OFF**, which shows the state. They come back with their last color |
-| see all colors one by one | **Next color** |
-| choose from all colors | **All colors**. The left half of a field is the arms, the right half the body, and the name is at the bottom |
+| choose from all colors | **All colors**, see below |
 | set DRL's pilot mode | **Pilot mode ON** or **OFF**. It is saved, and the EC restarts |
 | leave | **Back** or **RTN** |
 
-<p align="center"><img src="docs/images/color-page.png" alt="All 71 colors in a grid" width="480"></p>
+**All colors** shows the 71 colors that DRL built into the drone, each with its own brightness and pattern. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns).
 
-These are the colors that DRL built into the drone, each with its own brightness and pattern. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns).
+<p align="center"><img src="docs/images/color-page.png" alt="A drone from above in the chosen colors, and all 71 colors in a grid" width="480"></p>
+
+Turn the wheel or tap a field, and the drone on the screen shows the colors and the pattern. Its patterns are slower than the real ones. Press the wheel, tap the field again, or press **Set color** to send it. The button and the field turn green when the drone has it.
+
 The drone keeps the color, or that the LEDs are off, after a power cycle.
 
 The drone's EC confirms that it took a command, but the LEDs themselves never answer. If they did not change, press again.
@@ -265,10 +271,10 @@ The drone's EC confirms that it took a command, but the LEDs themselves never an
 colors. To add your own, save each as a PNG of **176 x 189 pixels**, named after the pilot in small letters, in the season's folder on the SD card:
 
 ```
-/SCRIPTS/CTMVTX/2025/amari.png
+/SCRIPTS/RACEDECK/2025/amari.png
 ```
 
-**To add a season or change a color,** edit `SEASONS` at the top of `ctmvtx.lua`. A season is a name and a list of pilots, each with the
+**To add a season or change a color,** edit `SEASONS` at the top of `racedeck.lua`. A season is a name and a list of pilots, each with the
 number of a color. The seasons follow each other, and the script starts with the last one:
 
 ```lua
@@ -278,6 +284,21 @@ number of a color. The seasons follow each other, and the script starts with the
 ```
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
+
+## Update the receiver from your radio
+
+**DRL OTA Pit Stop** updates the receiver's firmware over the ELRS link, once this firmware is on it. OTA means over the air.
+
+<p align="center"><img src="docs/images/update-halfway.png" alt="A drone on its way through colorful gates to a checkered hexagon" width="480"></p>
+
+1. Take the propellers off, and plug in the drone's battery.
+2. Copy [`tools/edgetx/pitstop.lua`](tools/edgetx/pitstop.lua) and [`firmware/ctm_rx.bin`](firmware/ctm_rx.bin) to `/SCRIPTS/TOOLS/` on the SD card. Delete an old `pitstop.luac` there.
+3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
+4. Disarm, keep the radio close, and start **SYS > Tools > DRL OTA Pit Stop**.
+
+The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
+
+> `ctm_rx.bin` is only for updates over the air. Never flash it with a debug probe.
 
 ## If something does not work
 
@@ -294,7 +315,7 @@ number of a color. The seasons follow each other, and the script starts with the
 | It won't bind | Run the command below, press **Bind** while it counts, and read the `RESULT` line at the end |
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
-| The script still looks like the old version | Delete `ctmvtx.luac` in `/SCRIPTS/TOOLS/` on the SD card, then start the script again |
+| The script still looks like the old version | Delete `racedeck.luac` in `/SCRIPTS/TOOLS/` on the SD card, then start the script again |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
 | *No answer. Does the receiver have firmware 1.4.0?* | Flash the current firmware |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |

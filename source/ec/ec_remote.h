@@ -1,5 +1,5 @@
 /*
- * The LEDs and the pilot mode from the script on the radio (tools/edgetx/ctmvtx.lua), in the
+ * The LEDs and the pilot mode from the script on the radio (tools/edgetx/racedeck.lua), in the
  * same private CRSF frames as vtx_remote.h:
  *
  *   SET     0x12, request number, setting (see ec_settings.h), value

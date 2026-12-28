@@ -1,5 +1,5 @@
 /*
- * VTX control from the script on the radio (tools/edgetx/ctmvtx.lua).
+ * VTX control from the script on the radio (tools/edgetx/racedeck.lua).
  *
  * The frames have the private CRSF type, like firmware updates, because every ELRS
  * transmitter passes those on. Payload, numbers are little endian:

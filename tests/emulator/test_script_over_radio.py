@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from test_firmware import SECOND, Bench, EcConsole, Vtx, run, test_connects_after_restart, test_starts_and_binds
-from test_vtx_script import TRANSMITTER_STATUS_REQUEST, Radio, is_done, transmitter_status
+from test_race_deck import TRANSMITTER_STATUS_REQUEST, Radio, is_done, transmitter_status
 
 STANDARD_TELEMETRY_RATIO = 32  # "Std" at 100 Hz
 CONNECTION_TIMEOUT_US = 3 * SECOND
@@ -20,7 +20,7 @@ UPLINK_RESYNC_INDEX = 14
 
 
 class Link:
-    """What test_vtx_script.Radio expects from a receiver, but with the real way in between."""
+    """What test_race_deck.Radio expects from a receiver, but with the real way in between."""
 
     is_crossfire = True
 
@@ -108,7 +108,7 @@ def test_script_reaches_the_ec(bench):
     radio = Radio(link)
     radio.wait(15)
     radio.tap("LEDs")
-    for button, line in (("Next color", "led color 3"), ("Pilot mode ON", "set pilot_mode 1"),
+    for button, line in (("Halowalker", "led color 50"), ("Pilot mode ON", "set pilot_mode 1"),
                          ("Pilot mode OFF", "set pilot_mode 0"), ("LEDs ON", "led color 67")):
         started_ms = link.now_ms
         radio.tap(button)
