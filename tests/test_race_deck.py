@@ -26,11 +26,12 @@ EVENTS = {name: number for number, name in enumerate(
 BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xD0AC10, 0x2ECC71  # what the script makes of them with lcd.RGB
 LED_OFF = 0x1C1D22
 SD_FOLDER = "/SCRIPTS/RACEDECK/"
-SEASONS = {"2025": {"03 Red": ["ChrisM.png"], "06 White": ["Amari.png"], "07 White Half-Arm": ["Propsicle.png"],
-                    "10 Violet": ["MCKFPV.png"], "20 Blue": ["Headsup.png"], "33 Lime Green": ["Leviathann.png"],
-                    "34 Lime Green-White Half-Arm": ["MrChaus.png"], "35 Yellow": ["Killian.png"],
-                    "41 Orange": ["Pawelos.png"], "50 Hot Pink": ["Halowalker.png"],
-                    "56 Blue-Yellow X": ["Noical.png"], "57 Red-Blue X": ["AlexFPV.png"]}}
+SEASONS = {"2025": {"03 Red": ["ChrisM.png"], "10 Violet": ["MCKFPV.png"], "16 Purple Half-Arm": ["Halowalker.png"],
+                    "20 Blue": ["Headsup.png"], "30 Green, White Blinking": ["MrChaus.png"],
+                    "33 Lime Green": ["Leviathann.png"], "35 Yellow": ["Killian.png"],
+                    "40 Amber Half-Arm": ["Pawelos.png"], "53 Blue-Yellow Alternating": ["Noical.png"],
+                    "54 Red-Blue Half-Arm": ["AlexFPV.png"], "62 White Disco": ["Propsicle.png"],
+                    "66 White Starlight": ["Amari.png"]}}
 
 
 def folders_on(path):
@@ -453,14 +454,14 @@ def test_pilots(library):
     assert radio.headline() == "Season 2025   1 / 12"
     assert radio.pilots() == {"AlexFPV": white, "Amari": None, "ChrisM": None,
                               "Halowalker": None, "Headsup": None, "Killian": None}, "in alphabetical order"
-    assert radio.message().startswith("AlexFPV: Red/Blue X.")
+    assert radio.message().startswith("AlexFPV: Red/Blue Half-Arm.")
     radio.tap("Halowalker")
     radio.wait(6)
     assert radio.headline() == "Season 2025   4 / 12" and radio.pilots()["Halowalker"] == white
     assert not radio.receiver.ec_lines, "the first tap only shows it"
     radio.tap("Halowalker")
     assert radio.pilots()["Halowalker"] == WANTED == radio.color_of("Set color") and radio.message() == "Sending"
-    assert take_line(radio) == "led color 50"
+    assert take_line(radio) == "led color 16"
     assert radio.pilots()["Halowalker"] == CONFIRMED == radio.color_of("Set color")
 
     for _ in range(3):  # the wheel moves the list
@@ -472,7 +473,7 @@ def test_pilots(library):
     assert list(radio.pilots()) == ["Leviathann", "MCKFPV", "MrChaus", "Noical", "Pawelos", "Propsicle"]
     radio.tap("Propsicle")
     radio.tap("Set color")
-    assert take_line(radio) == "led color 7"
+    assert take_line(radio) == "led color 62"
     radio.swipe("Down")
     radio.swipe("Down")
     assert "AlexFPV" in radio.pilots() and "Propsicle" not in radio.pilots()
@@ -484,7 +485,7 @@ def test_pilots(library):
     assert radio.selected() == "Set color"
 
     radio.tap("Back")
-    assert radio.headline() == "Seasons and LEDs" and radio.message() == "Color of the LEDs: White Half-Arm"
+    assert radio.headline() == "Seasons and LEDs" and radio.message() == "Color of the LEDs: White Disco"
     radio.tap("2025")
     assert radio.pilots()["Propsicle"] == CONFIRMED, "starts at the one that the LEDs have"
     for headline in ("Seasons and LEDs", "E3  5665 MHz  ON"):
@@ -596,9 +597,10 @@ def test_drone_preview(library):
     red, blue, yellow, white = 0xD00000, 0x0033FF, 0xD08100, 0xFFFFFF
     for number, *looks in ((3, ([red] * 8, [red] * 5)),
                            (4, ([red] * 8, [white] * 5), ([red] * 8, [LED_OFF] * 5)),
-                           (54, ([red, blue] * 4, [blue] * 5), ([blue, red] * 4, [blue] * 5)),
+                           (53, ([blue] * 8, [yellow] * 5), ([yellow] * 8, [blue] * 5)),
+                           (54, ([red, blue] * 4, [red] * 5), ([blue, red] * 4, [blue] * 5)),
                            (56, ([blue] * 2 + [yellow] * 4 + [blue] * 2, [yellow] * 5),
-                                ([yellow] * 2 + [blue] * 4 + [yellow] * 2, [yellow] * 5))):
+                                ([yellow] * 2 + [blue] * 4 + [yellow] * 2, [blue] * 5))):
         radio.tap_color(number)
         seen = []
         for _ in range(8):
@@ -754,13 +756,12 @@ def save_pictures(library, folder, pictures=None):
     radio.wait(20, is_done(radio))
     radio.wait(6.3)
     radio.save_picture(folder / "pilot-page.png")
-    radio.swipe("Up")
-    radio.tap("Noical")
-    radio.tap("Noical")
-    radio.wait(20, is_done(radio))
-    radio.wait(6)
     radio.tap("Back")
     radio.tap("All colors")
+    radio.tap_color(56)
+    radio.tap_color(56)
+    radio.wait(20, is_done(radio))
+    radio.wait(6)
     radio.wait(0.35)  # the other half of the pattern
     radio.save_picture(folder / "color-page.png")
 

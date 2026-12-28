@@ -12,7 +12,7 @@
 --
 -- The seasons and the pilots come from the folders on the SD card, nothing here has to change:
 --   /SCRIPTS/RACEDECK/<season>/<number of a color> <any text>/<name of the pilot>.png
--- such as /SCRIPTS/RACEDECK/2025/57 Red-Blue X/AlexFPV.png, best with 176 x 189 pixels. The numbers
+-- such as /SCRIPTS/RACEDECK/2025/54 Red-Blue Half-Arm/AlexFPV.png, best with 176 x 189 pixels. The numbers
 -- are those of COLORS below.
 --
 -- Wheel: move   ENTER: choose   PAGE: next row, or from a list to the buttons   RTN: back.
@@ -61,8 +61,8 @@ local LED_OFF = rgb(0x1C, 0x1D, 0x22)
 local SOLID = 1    -- the arms have the first, the body the second
 local BLINK = 2    -- the same, and the body blinks
 local SWAP = 4     -- the same, and they swap all the time
-local CROSS = 5    -- two arms have the first, the other two the second, and they swap
-local HALVES = 6   -- one half of each arm has the first, the other the second, and they swap
+local CROSS = 5    -- two arms have the first, the other two and the body the second, and they swap
+local HALVES = 6   -- the outer half of each arm has the first, the inner half and the body the second, and they swap
 local DISCO = 7    -- the arms flash, the body sparkles
 local SPARKLE = 10 -- everything sparkles
 
@@ -790,14 +790,21 @@ end
 
 local DARK = { "Dark", LED_OFF, LED_OFF, SOLID }
 
--- Colors of the inner and the outer half of an arm (1 to 4) at a step of the pattern.
-local function armColors(color, arm, step)
-  local first, second, pattern = color[2], color[3], color[4]
+-- The two colors at a step of the pattern.
+local function colorsAt(color, step)
+  local pattern = color[4]
   if (pattern == SWAP or pattern == CROSS or pattern == HALVES) and step % 2 == 1 then
-    first, second = second, first
+    return color[3], color[2]
   end
+  return color[2], color[3]
+end
+
+-- Colors of the inner and the outer half of an arm (1 to 4).
+local function armColors(color, arm, step)
+  local first, second = colorsAt(color, step)
+  local pattern = color[4]
   if pattern == HALVES then
-    return first, second
+    return second, first
   elseif pattern == CROSS and (arm == 2 or arm == 3) then
     return second, second
   elseif pattern == DISCO and step % 2 == 1 then
@@ -810,14 +817,13 @@ end
 
 -- Color of a piece of the body (1 to 5).
 local function bodyColor(color, piece, step)
+  local _, second = colorsAt(color, step)
   local pattern = color[4]
-  if pattern == SWAP and step % 2 == 1 then
-    return color[2]
-  elseif (pattern == BLINK and step % 2 == 1)
+  if (pattern == BLINK and step % 2 == 1)
       or ((pattern == DISCO or pattern == SPARKLE) and (piece * 2 + step) % 3 == 0) then
     return LED_OFF
   end
-  return color[3]
+  return second
 end
 
 -- The drone from above, its nose up: plain areas of color, and over them a picture with holes for

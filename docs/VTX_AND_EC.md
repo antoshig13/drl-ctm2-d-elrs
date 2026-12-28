@@ -139,7 +139,8 @@ Read from the firmware of the LED controller, version 23, an ATSAMD51J19. Not al
 | 1 | solid |
 | 2, 3 | body blinks, everything blinks |
 | 4 | arms and body swap colors |
-| 5, 6 | X, half arms |
+| 5 | X: two arms have one color, the other two and the body the other one, and they swap |
+| 6 | half arms: the inner halves and the body have one color, the outer halves the other one, and they swap |
 | 7 | disco |
 | 8, 9, 10 | arms sparkle, body sparkles, everything sparkles |
 | 11, 12 | beacon and failsafe. The script does not offer them |

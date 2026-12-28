@@ -277,9 +277,9 @@ The drone's EC confirms that it took a command, but the LEDs themselves never an
 You only add folders and pictures on the SD card. The script finds them when it starts:
 
 ```
-/SCRIPTS/RACEDECK/2026/57 Red-Blue X/AlexFPV.png
-                  |    |             |
-                  |    |             the pilot's name, and the picture
+/SCRIPTS/RACEDECK/2026/54 Red-Blue Half-Arm/AlexFPV.png
+                  |    |                    |
+                  |    |                    the pilot's name, and the picture
                   |    the color: its number, then any text
                   the season
 ```
