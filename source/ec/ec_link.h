@@ -41,7 +41,7 @@ typedef enum
     EC_DELIVERY_NO_ANSWER,
 } ec_delivery_t;
 
-#define EC_CONSOLE_LINE_CAPACITY 56U /* with the zero at the end, the EC takes up to 64 */
+#define EC_CONSOLE_LINE_CAPACITY 40U /* with the zero at the end, the EC takes up to 64 */
 
 /* Takes over UART0. The channel is the race channel, 1 to 8. */
 void ec_link_open(uint8_t channel, uint32_t now_ms);

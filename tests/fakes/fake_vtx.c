@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "fakes/fake_uart_port.h"
-#include "vtx/vtx_control.h"
 
 #define LOCK_CHECK_PERIOD_MS 1000U
 #define SWITCHES 0xC000U
@@ -147,12 +146,6 @@ static void run_command(void)
     {
         answer("\r\nUnknown command.\r\n");
     }
-}
-
-/* For the tests in Python: what the receiver does with the VTX's off line. */
-bool is_vtx_power_cut(void)
-{
-    return vtx_control_status().is_power_cut;
 }
 
 void fake_vtx_run(uint32_t now_ms)

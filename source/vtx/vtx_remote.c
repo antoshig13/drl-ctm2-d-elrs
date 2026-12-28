@@ -27,15 +27,6 @@ enum
     FLAG_ON = 8,
     FLAG_TRANSMITTING = 16,
     FLAG_ARMED = 32,
-    FLAG_POWER_CUT = 64,
-};
-
-/* "On" of a SET */
-enum
-{
-    OUTPUT_OFF = 0,
-    OUTPUT_ON = 1,
-    OUTPUT_POWER_CUT = 2,
 };
 
 #define SET_LENGTH 7U
@@ -59,8 +50,7 @@ static uint8_t status_flags(const vtx_status_t *status, bool is_armed)
 {
     return (uint8_t)((status->is_busy ? FLAG_BUSY : 0) | (status->is_answering ? FLAG_ANSWERS : 0) |
                      (status->is_confirmed ? FLAG_CONFIRMED : 0) | (status->setup.is_on ? FLAG_ON : 0) |
-                     (status->is_transmitting ? FLAG_TRANSMITTING : 0) | (is_armed ? FLAG_ARMED : 0) |
-                     (status->is_power_cut ? FLAG_POWER_CUT : 0));
+                     (status->is_transmitting ? FLAG_TRANSMITTING : 0) | (is_armed ? FLAG_ARMED : 0));
 }
 
 static void send_status(bool is_armed, void (*reply)(const uint8_t *frame))
@@ -94,9 +84,8 @@ static void handle_set(const uint8_t *payload, bool is_armed)
             {
                 .frequency_mhz = (uint16_t)(payload[3] | payload[4] << 8),
                 .power_level = payload[5],
-                .is_on = payload[6] == OUTPUT_ON,
+                .is_on = payload[6] != 0U,
             },
-        .cuts_power = (what & CHANGE_ON) != 0 && payload[6] == OUTPUT_POWER_CUT,
     };
 
     if (memcmp(payload, remote.last_set, SET_LENGTH) != 0)

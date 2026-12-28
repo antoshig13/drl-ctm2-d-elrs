@@ -38,6 +38,5 @@ extern fake_vtx_t fake_vtx;
 
 void fake_vtx_power_on(void);
 void fake_vtx_run(uint32_t now_ms);
-bool is_vtx_power_cut(void);
 
 #endif

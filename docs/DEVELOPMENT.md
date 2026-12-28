@@ -62,6 +62,7 @@ and delete the old file.
 
 | Version | What changed |
 |---|---|
+| 1.4.0 | Only DRL's built-in LED colors, because custom ones could take too much power. The VTX stays off after a power cycle. One on/off button each for the VTX and the LEDs, and the pilots are on the LED page. |
 | 1.3.2 | Only takes LED numbers that the LED controller knows, and never one that keeps the LEDs dark. |
 | 1.3.1 | The pilots, LEDs off and the brightness send only the custom color. 1.3.0 used slot 1, which the LED controller refuses. |
 | 1.3.0 | VTX off stops the synthesizer, which works on the real drone, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. |
@@ -74,7 +75,7 @@ does not start from address 0.
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
 probably keeps resetting. This erases everything, the binding included, and flashes again:
 
-    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.2.hex
+    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.4.0.hex
 
 It needs the probe's reset wire on nRESET. Without one, connect nRESET to GND by hand and
 remove that wire when the script says so.

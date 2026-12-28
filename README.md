@@ -17,7 +17,7 @@ It is an unofficial community project, not affiliated with DRL or ExpressLRS, an
 - [Set up the receiver](#set-up-the-receiver)
 - [Set up video control on the radio](#set-up-video-control-on-the-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
-- [Change the LEDs and the pilot mode](#change-the-leds-and-the-pilot-mode)
+- [Choose your pilot and change the LEDs](#choose-your-pilot-and-change-the-leds)
 - [If something does not work](#if-something-does-not-work)
 - [More documentation](#more-documentation)
 
@@ -70,7 +70,7 @@ Things that are good to know:
 | Video channels | 8 fixed frequencies | bands A, B, E, F and Raceband, or any frequency from 5645 to 5945 MHz |
 | Video power | always the same level | P1, P2 and P3 |
 | Video control | only by DRL's own system | from an EdgeTX radio, with an answer from the VTX for every change |
-| After a power cycle | | channel and power are saved in the receiver and sent again |
+| After a power cycle | | channel, power, and on or off are saved in the receiver and sent again |
 | Updates | | over SWD, or over the air |
 
 A change on the radio takes this way, and the button only turns green when the VTX has confirmed it:
@@ -105,10 +105,9 @@ flowchart LR
 - **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
-The firmware is **[elrs-rx-mk22-v1.3.2.hex](firmware/elrs-rx-mk22-v1.3.2.hex)**.
+The firmware is **[elrs-rx-mk22-v1.4.0.hex](firmware/elrs-rx-mk22-v1.4.0.hex)**.
 
-> **Still to be tried on the real drone in 1.3.2:** the pilots, *LEDs OFF*, *Brightness*, *Pattern* and *Speed*. The LED command behind the
-> first four works there when it is typed on the EC's own console.
+> **Still to be tried on the real drone in 1.4.0:** the pilots, the two on/off buttons, and that the VTX stays off after a power cycle.
 
 ### 1. Install pyOCD
 
@@ -154,7 +153,7 @@ Keep `auto_unlock=false`. Without it, pyOCD **erases** a locked chip to get in. 
 Open a terminal in the unpacked project folder and run this:
 
 ```
-pyocd flash -t k22f firmware/elrs-rx-mk22-v1.3.2.hex
+pyocd flash -t k22f firmware/elrs-rx-mk22-v1.4.0.hex
 ```
 
 If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
@@ -162,7 +161,7 @@ If the chip is locked, pyOCD erases it first. When it has finished, unplug the b
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
 ```
-pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.2.hex
+pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.4.0.hex
 ```
 
 Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
@@ -210,18 +209,21 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 **Disarm first.** While the drone is armed, every change is refused.
 
-<p align="center"><img src="docs/images/vtx-table.png" alt="The CTM VTX script with the channel table, P1 to P3, ON and OFF" width="480"></p>
+<p align="center"><img src="docs/images/vtx-table.png" alt="The CTM VTX script with the channel table, P1 to P3, and the VTX button" width="480"></p>
 
 | To | Do this |
 |---|---|
 | choose a channel | Tap it, or turn to it with the wheel and press. **PAGE** jumps to the next row |
 | type a frequency | **Type MHz**, enter 5645 to 5945, then **OK** |
 | change the power | **P1** is the lowest, **P3** is DRL's level |
-| switch the video off | **OFF**. It is on again after the next power cycle. [If a picture is left](#if-a-picture-is-left-after-off), press it again |
-| choose a pilot, change the LEDs | **[Pilots](#choose-your-pilot)**, **[LEDs](#change-the-leds-and-the-pilot-mode)** |
+| switch the video off or on | Press the **VTX** button. It shows the state, and green means on |
+| choose a pilot, change the LEDs | **[LEDs](#choose-your-pilot-and-change-the-leds)** |
 | leave | **RTN** |
 
-**Yellow** means that the change is on its way, and **green** that the VTX has confirmed it. That takes a few seconds. The channel and the power are saved and come back after a power cycle.
+**Yellow** means that the change is on its way, and **green** that the VTX has confirmed it. That takes a few seconds. The channel, the power, and on or off are saved and come back after a power cycle.
+
+> **No picture after you plugged in the drone?** The VTX may still be switched off from the last time. The script shows it. When it starts,
+> the VTX always transmits for a few seconds, also when it was switched off, until the receiver can reach it.
 
 | Band | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
@@ -233,68 +235,47 @@ After a few seconds, the top line shows the current frequency of the VTX.
 
 **Power:** each level is about 3 dB more at the synthesizer chip. The power at the antenna has not been measured, so there are no milliwatts here. Up close, the picture looks the same at every level. The difference shows in the range.
 
-**Without a radio:** the receiver's debug console (3.3 V, 115200 baud, PTC4 out, PTC3 in) takes `vtx R1`, `vtx 5800`, `vtx power 1`, `vtx off`, `vtx cut`, `vtx on` and `help`.
+**Without a radio:** the receiver's debug console (3.3 V, 115200 baud, PTC4 out, PTC3 in) takes `vtx R1`, `vtx 5800`, `vtx power 1`, `vtx off`, `vtx on` and `help`.
 
-### If a picture is left after OFF
+## Choose your pilot and change the LEDs
 
-**OFF** stops the synthesizer of the VTX. If you still see a picture, press **OFF** again: this cuts the power of the VTX with DRL's own
-off line. **ON** brings it back after a few seconds.
+Press **LEDs**, choose a pilot, and the drone's LEDs get the pilot's color. Changes are refused while the drone is armed, like all others.
 
-> ⚠️ The second OFF may also take the power from the OSD chip. Then the OSD text can be missing afterwards, or the EC can hang.
-> If that happens, unplug the battery and plug it in again.
-
-## Choose your pilot
-
-Press **Pilots**, choose a pilot, and the drone's LEDs get the pilot's colors.
-
-<p align="center"><img src="docs/images/pilot-page.png" alt="The pilot page with one pilot in the middle, the neighbors beside it, and the colors of the arms and the body" width="480"></p>
+<p align="center"><img src="docs/images/led-page.png" alt="The LED page with one pilot in the middle, the neighbors beside it, and the buttons on the right" width="480"></p>
 
 | To | Do this |
 |---|---|
 | see the next pilot | Swipe left or right, turn the wheel, or tap the one beside it |
 | choose this pilot | Tap the picture, or press the wheel. The frame turns yellow, then green |
-| change the season | **PAGE**, once there is more than one |
-| leave | **RTN** |
+| get to the buttons with the wheel | **PAGE**, and once more to get back to the pilots |
+| switch the LEDs off or on | Press **LEDs ON** or **LEDs OFF**, which shows the state. They come back with their last color |
+| see all colors one by one | **Next color** |
+| choose from all colors | **All colors**. The left half of a field is the arms, the right half the body, and the name is at the bottom |
+| set DRL's pilot mode | **Pilot mode ON** or **OFF**. It is saved, and the EC restarts |
+| leave | **Back** or **RTN** |
 
-The pilots are grouped by season. The script comes with the 2025 selection.
+<p align="center"><img src="docs/images/color-page.png" alt="All 71 colors in a grid" width="480"></p>
 
-**Pictures** are not included, because they are not ours to publish. Without one, the script shows a card with the name and the colors. To add
-your own, save each as a PNG of **176 x 189 pixels**, named after the pilot in small letters, in the season's folder on the SD card:
+These are the colors that DRL built into the drone, each with its own brightness and pattern. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns).
+The drone keeps the color, or that the LEDs are off, after a power cycle.
+
+The drone's EC confirms that it took a command, but the LEDs themselves never answer. If they did not change, press again.
+
+**Pictures of the pilots** are not included, because they are not ours to publish. Without one, the script shows a card with the name and the
+colors. To add your own, save each as a PNG of **176 x 189 pixels**, named after the pilot in small letters, in the season's folder on the SD card:
 
 ```
 /SCRIPTS/CTMVTX/2025/amari.png
 ```
 
-**To add a season or change a color,** edit `SEASONS` at the top of `ctmvtx.lua`. A season is a name and a list of pilots, with
-red, green and blue from 0 to 255 for the arms and the body:
+**To add a season or change a color,** edit `SEASONS` at the top of `ctmvtx.lua`. A season is a name and a list of pilots, each with the
+number of a color. The seasons follow each other, and the script starts with the last one:
 
 ```lua
 { name = "2026",
-  { "Amari", arms = { 255, 255, 255 }, body = { 0, 110, 255 } },
+  { "Amari", color = 6 },
 },
 ```
-
-## Change the LEDs and the pilot mode
-
-In the script, press **LEDs**. Changes are refused while the drone is armed, like all others.
-
-<p align="center"><img src="docs/images/led-page.png" alt="The LED page with color, brightness, pattern, speed, LEDs off and pilot mode" width="480"></p>
-
-| Button | What it does |
-|---|---|
-| **-**, **+** | change the number on the screen. Nothing is sent yet |
-| **Set** at Color | shows one of the LED controller's own colors, 3 to 74. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns) |
-| **Set** at Brightness or Pattern | sends the colors of the chosen pilot again, with that brightness and pattern |
-| **Set** at Speed | sets the speed of the patterns. 100 is DRL's own, lower is slower |
-| **Next color** | goes one color further |
-| **LEDs OFF** | makes all LEDs dark. Choose a pilot or a color to bring them back |
-| **Mode ON**, **Mode OFF** | sets DRL's pilot mode. It is saved, and the EC restarts |
-
-The drone's EC confirms that it took a command. The LEDs themselves never answer, so the page cannot show what is set now.
-
-**After a power cycle** the drone shows its last built-in color again. The colors of a pilot are not kept, so choose the pilot again.
-
-**If the LEDs stay dark and take no changes,** press **Set** at Speed. If that does not help, unplug the battery and plug it in again.
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
 
@@ -314,8 +295,7 @@ The drone's EC confirms that it took a command. The LEDs themselves never answer
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
-| *No answer. Does the receiver have firmware 1.3.1?* | Flash the current firmware |
-| *Switch the video on first* | The power of the VTX is cut. Press **ON**, then try again |
+| *No answer. Does the receiver have firmware 1.4.0?* | Flash the current firmware |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
 | *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#first-put-the-arm-switch-on-channel-5-aux1) |
 | Video changes are accepted while armed | **Don't fly.** The arm switch is [not on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) |
@@ -342,5 +322,5 @@ This firmware is free software under the **GPL-3.0**, like [ExpressLRS](https://
 SHA-256 of the firmware file:
 
 ```
-311f13a1242faa40f56e38944e12c8f7da4259008241d7ba6496dbaca3c5dc0f  elrs-rx-mk22-v1.3.2.hex
+2bad24e675f213165a40f3df4da7ce81e160922f3871d7be98b4b90fffee1143  elrs-rx-mk22-v1.4.0.hex
 ```

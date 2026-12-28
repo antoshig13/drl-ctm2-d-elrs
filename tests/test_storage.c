@@ -98,6 +98,7 @@ static void test_settings_of_old_firmware(void)
 {
     check_settings_of_old_firmware(0x31535243U, 17); /* up to 1.0.3 */
     check_settings_of_old_firmware(0x32535243U, 18); /* up to 1.0.6 */
+    check_settings_of_old_firmware(0x33535243U, 22); /* up to 1.3.2 */
 }
 
 /* ---------------------------------------------------------------- updates */

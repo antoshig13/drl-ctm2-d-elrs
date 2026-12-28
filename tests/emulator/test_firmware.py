@@ -196,41 +196,55 @@ class EcConsole:
                 self.device.fc_input += dan_frame(self.ACKNOWLEDGE, source, 0x40, [0, source, opcode])
         self.answered_count = len(frames)
 
+    def run_until(self, bench, condition):
+        for _ in range(500):
+            bench.run_us(SECOND // 50)
+            self.answer()
+            if condition():
+                return
+        raise AssertionError(f"{bench.console()} {self.lines}")
+
 
 def test_leds_and_pilot_mode(bench):
     def run_until(condition):
-        for _ in range(500):
-            bench.run_us(SECOND // 50)
-            ec.answer()
-            if condition():
-                return
-        raise AssertionError(f"{bench.console()} {ec.lines}")
+        ec.run_until(bench, condition)
 
     ec = EcConsole(bench.device)
-    for command, line in ((b"led next\r", "led advance"), (b"led color 3\r", "led color 3"),
-                          (b"led speed 3 50\r", "led parameters 3 2 255 50"),
-                          (b"pilot on\r", "set pilot_mode 1"), (b"pilot off\r", "set pilot_mode 0")):
+    for command, line in ((b"led color 6\r", "led color 6"), (b"led off\r", "led color 67"),
+                          (b"led on\r", "led color 6"), (b"pilot on\r", "set pilot_mode 1"),
+                          (b"pilot off\r", "set pilot_mode 0")):
         bench.device.console.clear()
         bench.device.console_input += command
         run_until(lambda: "ec: the EC took it" in bench.console())
         assert ec.lines == [line]
+        if command.startswith(b"led"):
+            run_until(lambda: len(ec.lines) == 2)
+            assert ec.lines[1] == f"led parameters {line.split()[-1]} 2 200 100"
+            bench.run_us(SECOND // 10)  # for the EC's answer to arrive
         ec.lines.clear()
-    bench.device.console.clear()
-    bench.device.console_input += b"led look 1 255 0 0 0 0 255\r"
-    run_until(lambda: "ec: the EC took it" in bench.console())
-    assert ec.lines == ["led custom_color 0 1 255 255 0 0 0 0 255"]
-    ec.lines.clear()
-    for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
-                            (b"led speed 3 0\r", "out of range")):
+    for command, answer in ((b"led color 256\r", "led on"), (b"pilot\r", "led on"),
+                            (b"led color 75\r", "out of range")):
         bench.device.console.clear()
         bench.device.console_input += command
         run_until(lambda: answer in bench.console())
 
     bench.transmitter.messages.clear()
-    bench.transmitter.send(update_request(struct.pack("<BBB4B", 0x12, 7, 2, 5, 0, 0, 0)))
-    result = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x91, 7, 0])
+    bench.transmitter.send(update_request(struct.pack("<4B", 0x12, 7, 2, 5)))
+    result = crsf_frame(TYPE_UPDATE, [0xEF, 0xEC, 0x91, 7, 0, 5, 1])
     run_until(lambda: any(message.startswith(result) for message in bench.transmitter.messages))
     assert ec.lines == ["led color 5"]
+
+
+def test_leds_are_remembered(bench):
+    for command, line in ((b"led off\r", "led color 67"), (b"led on\r", "led color 5")):
+        power_cycle(bench)
+        bench.device.ec_output.clear()
+        ec = EcConsole(bench.device)
+        bench.run_us(2 * SECOND)
+        assert not ec.lines, "the LED controller remembers its color by itself"
+        bench.device.console_input += command
+        ec.run_until(bench, lambda: line in ec.lines)
+        bench.run_us(SECOND // 2)
 
 
 class Vtx:
@@ -241,16 +255,10 @@ class Vtx:
         self.commands = []
         self.type = b"vTX"
         self.synthesizer = {b"4": b"0x2A280184", b"6": b"0x35000076"}  # the registers
-        self.is_power_cut = False
         self.power = b"3900.000 6100.000 2"
 
     def answer(self):
-        level = self.device.driven_level(2, 2)
-        assert level is not None, "a floating PTC2 keeps the VTX off"
-        self.is_power_cut = level == 1
-        if self.is_power_cut:
-            self.device.vtx_output.clear()
-            return
+        assert self.device.driven_level(2, 2) == 0, "PTC2 has to stay low, or the VTX is off"
         *lines, rest = bytes(self.device.vtx_output).split(b"\r\n")
         self.device.vtx_output[:] = rest
         for line in lines:
@@ -318,6 +326,16 @@ def test_vtx_setup_survives_a_restart(bench):
     vtx = Vtx(bench.device)
     wait_for_vtx(bench, vtx, "5917 MHz R8, confirmed")
     assert "set_freq 5917" in vtx.commands
+
+    bench.device.console_input += b"vtx off\r"
+    wait_for_vtx(bench, vtx, "vtx: off, 5917 MHz R8, confirmed")
+    bench.run_us(SECOND)
+    bench.device.console.clear()
+    power_cycle(bench)
+    bench.device.vtx_output.clear()
+    vtx = Vtx(bench.device)
+    wait_for_vtx(bench, vtx, "vtx: off, 5917 MHz R8, confirmed")
+    assert "wr_synth 4 0x2A2801C4" in vtx.commands, "it stays off"
 
 
 def test_lost_link_while_armed(bench):
@@ -425,6 +443,7 @@ HYBRID_TESTS = (
     test_reports_to_the_ec,
     test_battery_voltage_of_the_ec_reaches_the_radio,
     test_leds_and_pilot_mode,
+    test_leds_are_remembered,
     test_vtx_control,
     test_vtx_setup_survives_a_restart,
     test_lost_link_while_armed,

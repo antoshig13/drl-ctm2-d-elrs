@@ -179,50 +179,6 @@ static void test_off_and_on(void)
     CHECK(vtx_control_status().is_confirmed);
 }
 
-static vtx_result_t cut_power(void)
-{
-    return vtx_control_request(&(vtx_change_t){.cuts_power = true}, is_armed);
-}
-
-static void test_power_cut(void)
-{
-    start(5800, 1);
-    run_ms(8000);
-    is_armed = true;
-    CHECK_EQUAL(VTX_RESULT_ARMED, cut_power());
-    CHECK(!vtx_control_status().is_power_cut);
-    is_armed = false;
-
-    CHECK_EQUAL(VTX_RESULT_OK, cut_power());
-    CHECK(vtx_control_status().is_power_cut);
-    fake_vtx.is_connected = false;
-    run_ms(30000);
-    CHECK(vtx_control_status().is_power_cut);
-    CHECK(!vtx_control_status().is_busy);
-    CHECK_EQUAL(VTX_RESULT_POWER_CUT, request_frequency(5880));
-    CHECK_EQUAL(VTX_RESULT_POWER_CUT, request_power(2));
-    CHECK_EQUAL(VTX_RESULT_POWER_CUT, request_on(false));
-
-    for (int has_greeting = 0; has_greeting < 2; has_greeting++)
-    {
-        CHECK_EQUAL(VTX_RESULT_OK, request_on(true));
-        CHECK(!vtx_control_status().is_power_cut);
-        run_ms(1000);
-        fake_vtx_power_on();
-        if (!has_greeting)
-        {
-            fake_uart_reset();
-        }
-        run_ms(8000);
-        CHECK(vtx_control_status().is_confirmed);
-        CHECK(vtx_control_status().setup.is_on);
-        CHECK_EQUAL(5800, fake_vtx.transmitting_mhz);
-        CHECK_EQUAL(0, fake_vtx.active_power_code);
-        CHECK_EQUAL(VTX_RESULT_OK, cut_power());
-        run_ms(1000);
-    }
-}
-
 static void test_off_without_a_choice(void)
 {
     vtx_setup_t setup;
@@ -546,7 +502,6 @@ int main(void)
     RUN(test_changes_are_confirmed);
     RUN(test_limits);
     RUN(test_off_and_on);
-    RUN(test_power_cut);
     RUN(test_off_without_a_choice);
     RUN(test_power_chosen_while_off);
     RUN(test_nothing_changes_while_armed);

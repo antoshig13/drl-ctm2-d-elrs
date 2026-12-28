@@ -23,7 +23,6 @@
 #define SILENT_MONITORS_ALLOWED 2U
 
 #define TIME_TO_RESTART_MS 1000U
-#define TIME_TO_POWER_UP_MS 3000U /* when its greeting gets lost */
 #define MAX_RESTORE_ATTEMPTS 3U
 
 _Static_assert(USER_VTX_MAX_POWER_LEVEL <= VTX_HIGHEST_POWER_LEVEL, "the VTX has four power levels");
@@ -66,7 +65,6 @@ typedef struct
     uint8_t silent_monitors;
     bool is_confirmed;
     vtx_facts_t facts;
-    bool is_power_cut;
     uint16_t own_frequency_mhz;   /* of the channel that its pins select, once it was read */
     uint16_t tuned_frequency_mhz; /* the last one that it took from here since it started */
     vtx_result_t result;
@@ -416,14 +414,6 @@ static vtx_result_t check_change(const vtx_change_t *change, const vtx_setup_t *
     {
         return VTX_RESULT_ARMED;
     }
-    if (change->cuts_power)
-    {
-        return VTX_RESULT_OK;
-    }
-    if (vtx.is_power_cut && !setup->is_on)
-    {
-        return VTX_RESULT_POWER_CUT;
-    }
     if (change->has_frequency &&
         (setup->frequency_mhz < USER_VTX_MIN_MHZ || setup->frequency_mhz > USER_VTX_MAX_MHZ))
     {
@@ -438,18 +428,6 @@ static vtx_result_t check_change(const vtx_change_t *change, const vtx_setup_t *
         return VTX_RESULT_NO_FREQUENCY;
     }
     return VTX_RESULT_OK;
-}
-
-static void cut_power(void)
-{
-    vtx.is_power_cut = true;
-    vtx.job = JOB_NONE;
-    vtx.has_queued = false;
-    vtx.wanted.is_on = false;
-    vtx.restore = RESTORE_NOTHING;
-    vtx.is_answering = false;
-    vtx.is_confirmed = false;
-    vtx.facts.pins.is_transmitting = false;
 }
 
 vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
@@ -470,13 +448,8 @@ vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
     }
 
     const vtx_result_t result = check_change(change, &setup, is_armed);
-    if (result == VTX_RESULT_OK && change->cuts_power)
+    if (result == VTX_RESULT_OK)
     {
-        cut_power();
-    }
-    else if (result == VTX_RESULT_OK)
-    {
-        vtx.is_power_cut = false; /* everything else is refused before */
         vtx.has_queued = true;
         vtx.queued = setup;
     }
@@ -486,12 +459,6 @@ vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed)
 
 void vtx_control_poll(bool is_armed, uint32_t now_ms)
 {
-    if (vtx.is_power_cut)
-    {
-        vtx.ready_ms = now_ms + TIME_TO_POWER_UP_MS; /* from the moment it gets its power back */
-        vtx.next_job_ms = vtx.ready_ms;
-        return;
-    }
     receive(now_ms);
     if (vtx.job == JOB_NONE)
     {
@@ -510,7 +477,6 @@ vtx_status_t vtx_control_status(void)
         .is_answering = vtx.is_answering,
         .is_confirmed = vtx.is_confirmed,
         .is_transmitting = vtx.facts.pins.is_transmitting,
-        .is_power_cut = vtx.is_power_cut,
         .setup = vtx.wanted,
         .frequency_mhz = vtx.tuned_frequency_mhz != VTX_FREQUENCY_UNKNOWN ? vtx.tuned_frequency_mhz
                                                                           : vtx.own_frequency_mhz,

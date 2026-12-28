@@ -9,6 +9,7 @@ import collections
 import ctypes
 import pathlib
 import random
+import re
 import sys
 
 import lupa
@@ -22,7 +23,8 @@ EVENTS = {name: number for number, name in enumerate(
      "EVT_VIRTUAL_EXIT", "EVT_TOUCH_TAP", "EVT_TOUCH_FIRST", "EVT_TOUCH_SLIDE"), start=1)}
 COLORS = {"BLACK": 0x000000, "WHITE": 0xFFFFFF}
 BUTTON, WANTED, CONFIRMED = 0x2E3037, 0xFFD21E, 0x2ECC71  # what the script makes of them with lcd.RGB
-FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27, "BOLD": 1 << 28}
+FLAGS = {"CENTER": 1 << 24, "RIGHT": 1 << 25, "MIDSIZE": 1 << 26, "DBLSIZE": 1 << 27, "BOLD": 1 << 28,
+         "SMLSIZE": 1 << 29}
 WIDTH, HEIGHT = 480, 272
 
 
@@ -38,6 +40,10 @@ class FakeVtx(ctypes.Structure):
 
 class Setup(ctypes.Structure):
     _fields_ = [("frequency_mhz", ctypes.c_uint16), ("power_level", ctypes.c_uint8), ("is_on", ctypes.c_bool)]
+
+
+class LedState(ctypes.Structure):
+    _fields_ = [("color", ctypes.c_uint8), ("is_off", ctypes.c_bool)]
 
 
 class EcLinkInput(ctypes.Structure):
@@ -64,8 +70,6 @@ class Receiver:
         self.code = ctypes.CDLL(library_path)
         self.code.vtx_remote_handle.restype = ctypes.c_bool
         self.code.fake_uart_take_sent.restype = ctypes.c_size_t
-        self.was_power_cut = False
-        self.code.is_vtx_power_cut.restype = ctypes.c_bool
         self.vtx = FakeVtx.in_dll(self.code, "fake_vtx")
         self.loss_percent = loss_percent
         self.is_armed = False
@@ -81,6 +85,7 @@ class Receiver:
         self.code.fake_uart_reset()
         self.code.fake_vtx_power_on()
         self.code.vtx_remote_init()
+        self.code.ec_settings_init(ctypes.byref(LedState(0, False)))
         self.code.ec_remote_init()
         self.code.ec_link_open(1, 0)
         self.code.vtx_control_init(ctypes.byref(Setup(0, 0, True)), 0)
@@ -111,6 +116,7 @@ class Receiver:
 
     def _run_ec(self):
         self.code.ec_link_poll(ctypes.byref(EcLinkInput(True, self.is_armed, 100, -70)), self.now_ms)
+        self.code.ec_settings_poll(self.is_armed, self.now_ms)
         self.code.ec_remote_poll(self._reply)
         sent = ctypes.create_string_buffer(256)
         size = self.code.fake_uart_take_sent(0, sent, ctypes.c_size_t(len(sent)))
@@ -119,14 +125,6 @@ class Receiver:
                 self.ec_lines.append(payload[2:-1].decode())
                 answer = dan_frame(self.ACKNOWLEDGE, 0x10, 0x40, [0, 0x10, opcode])
                 self.code.fake_uart_receive(0, answer, ctypes.c_size_t(len(answer)))
-
-    def _follow_power_line(self):
-        is_power_cut = self.code.is_vtx_power_cut()
-        if is_power_cut != self.was_power_cut:
-            if not is_power_cut:
-                self.code.fake_vtx_power_on()
-            self.vtx.is_connected = not is_power_cut
-            self.was_power_cut = is_power_cut
 
     def run_ms(self, duration_ms):
         for _ in range(duration_ms):
@@ -137,7 +135,6 @@ class Receiver:
                 if not self.code.vtx_remote_handle(frame, self.is_armed, self._reply):
                     self.code.ec_remote_handle(frame, self.is_armed, self.now_ms, self._reply)
             self._run_ec()
-            self._follow_power_line()
             self.code.vtx_control_poll(self.is_armed, self.now_ms)
             self.code.vtx_remote_poll(self.is_armed, self._reply)
             self.code.fake_vtx_run(self.now_ms)
@@ -156,7 +153,7 @@ class Picture:
 class Radio:
     """The part of EdgeTX that the script uses. Anything else makes the script fail."""
 
-    def __init__(self, receiver, pictures=None):
+    def __init__(self, receiver, pictures=None, seasons=None):
         self.receiver = receiver
         self.pictures = pictures  # what is in /SCRIPTS/CTMVTX/ on the SD card, None for no such folder
         self.opened = []
@@ -174,7 +171,10 @@ class Radio:
                                          drawFilledTriangle=self._triangle, drawBitmap=self._bitmap,
                                          RGB=lambda r, g, b: r << 16 | g << 8 | b)
         environment.Bitmap = self.lua.table(open=self._open_picture, getSize=lambda picture: picture.size)
-        self.script = self.lua.execute((TOOLS / "edgetx" / "ctmvtx.lua").read_text())
+        code = (TOOLS / "edgetx" / "ctmvtx.lua").read_text()
+        if seasons:
+            code = re.sub(r"(?s)(local SEASONS = \{).*?\n\}", rf"\1 {seasons} }}", code, count=1)
+        self.script = self.lua.execute(code)
         self.script.init()
         self.event()
 
@@ -243,7 +243,8 @@ class Radio:
         return self.texts()[-1]
 
     def color_of(self, text):
-        index = next(i for i, item in enumerate(self.drawn) if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
+        index = next(i for i, item in enumerate(self.drawn)
+                     if item[0] == "text" and item[3] == text and item[4] >> 24 & 1)
         return self.drawn[index - 1][5]
 
     def tap(self, text, index=0):
@@ -256,14 +257,23 @@ class Radio:
         self.event()
 
     def frame_of_the_pilot(self):
-        return next(item[5] for item in self.drawn if item[0] == "rectangle" and item[1:3] == (148, 34))
+        return next(item[5] for item in self.drawn if item[0] == "rectangle" and item[1:3] == (78, 34))
 
     def selected(self):
-        """The white frame comes right before the button and its text."""
-        index = next(i for i, item in enumerate(self.drawn) if item[0] == "rectangle" and item[-1] == COLORS["WHITE"])
-        return next(item[3] for item in self.drawn[index:] if item[0] == "text")
+        """The white frame comes right before the two triangles, the rectangle and the text of a button."""
+        for frame, *_, text in zip(self.drawn, self.drawn[1:], self.drawn[2:], self.drawn[3:], self.drawn[4:]):
+            if frame[0] == "rectangle" and frame[-1] == COLORS["WHITE"] and text[0] == "text" and text[4] >> 24 & 1:
+                return text[3]
+        return None
+
+    def tap_color(self, number):
+        index = [color for color in range(3, 75) if color != 67].index(number)
+        self.event("EVT_TOUCH_TAP", (8 + index % 12 * 39 + 15, 40 + index // 12 * 32 + 15))
+        self.event()
 
     def turn_to(self, text):
+        if ("triangle", 28, 168, 52, 154, 52, 182, COLORS["WHITE"]) in self.drawn:
+            self.event("EVT_VIRTUAL_NEXT_PAGE")  # from the pilots to the buttons
         for _ in range(100):
             if self.selected() == text:
                 return
@@ -294,7 +304,8 @@ class Radio:
                 draw.polygon(corners, fill=f"#{item[7]:06X}")
                 continue
             _, x, y, text, flags = item
-            size = 32 if flags & FLAGS["DBLSIZE"] else 24 if flags & FLAGS["MIDSIZE"] else 16
+            size = next((size for name, size in (("DBLSIZE", 32), ("MIDSIZE", 24), ("SMLSIZE", 12))
+                         if flags & FLAGS[name]), 16)
             anchor = "ma" if flags & FLAGS["CENTER"] else "ra" if flags & FLAGS["RIGHT"] else "la"
             draw.text((x * scale, y * scale), text, fill=f"#{flags & 0xFFFFFF:06X}", anchor=anchor,
                       font=ImageFont.truetype("DejaVuSans-Bold.ttf" if flags & FLAGS["BOLD"] else "DejaVuSans.ttf",
@@ -331,12 +342,11 @@ def test_everything_by_wheel(library):
     assert radio.receiver.vtx.active_power_code == 0
     assert radio.headline() == "R1  5658 MHz  P1  ON"
     radio.wait(6)
-    radio.choose("OFF")
+    radio.choose("VTX ON")
     assert radio.wait(20, is_done(radio)), radio.message()
     assert radio.receiver.vtx.transmitting_mhz == 0 and radio.headline() == "R1  5658 MHz  P1  OFF"
-    assert "OFF again" in radio.message()
     radio.wait(6)
-    radio.choose("ON")
+    radio.choose("VTX OFF")
     assert radio.wait(20, is_done(radio)), radio.message()
     assert radio.receiver.vtx.transmitting_mhz == 5658
     assert "P4" not in radio.texts(), "the receiver does not allow level 4"
@@ -359,10 +369,10 @@ def test_shows_the_current_frequency_when_opened(library):
 def test_off_without_a_choice(library):
     radio = Radio(Receiver(library))
     radio.wait(6)
-    for button, mhz in (("OFF", 0), ("ON", 5665)):
+    for button, state, mhz in (("VTX ON", "OFF", 0), ("VTX OFF", "ON", 5665)):
         radio.tap(button)
         assert radio.wait(20, is_done(radio)), radio.message()
-        assert radio.receiver.vtx.transmitting_mhz == mhz and radio.headline() == f"E3  5665 MHz  {button}"
+        assert radio.receiver.vtx.transmitting_mhz == mhz and radio.headline() == f"E3  5665 MHz  {state}"
         radio.wait(6)
 
 
@@ -399,54 +409,72 @@ def test_page_buttons(library):
     assert radio.selected() == "Type MHz"
 
 
-def test_off_twice_cuts_the_power(library):
+def test_vtx_button(library):
     radio = Radio(Receiver(library))
+    assert "VTX ?" in radio.texts()
+    radio.tap("VTX ?")
     radio.wait(6)
-    radio.tap("5800")
-    assert radio.wait(20, is_done(radio)), radio.message()
-    radio.wait(6)
-    radio.tap("OFF")
-    assert radio.wait(20, is_done(radio)) and radio.receiver.vtx.is_connected
-    radio.tap("OFF")
-    assert radio.wait(20, lambda: "has no power" in radio.message()), radio.message()
-    assert not radio.receiver.vtx.is_connected
-    assert radio.headline() == "Video power cut" and radio.color_of("OFF") == CONFIRMED
-    radio.wait(20)
-    assert "ON brings it back" in radio.message(), radio.message()
+    assert radio.headline() == "E3  5665 MHz  ON" and radio.receiver.vtx.tune_count == 0, "nothing without knowing"
+    for before, after, mhz in (("ON", "OFF", 0), ("OFF", "ON", 5665)):
+        assert (radio.color_of("VTX " + before) == CONFIRMED) == (before == "ON")
+        radio.tap("VTX " + before)
+        assert radio.color_of("VTX " + after) == WANTED
+        radio.tap("VTX " + after)  # pressed twice by accident
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert radio.headline().endswith(after) and radio.receiver.vtx.transmitting_mhz == mhz
+        radio.wait(6)
 
-    radio.tap("5880")
-    assert radio.wait(20, lambda: "Switch the video on first" in radio.message()), radio.message()
+
+def test_leds_button(library):
+    radio = Radio(Receiver(library))
+    radio.wait(12)
     radio.tap("LEDs")
-    radio.tap("Mode ON")
-    radio.wait(6)
-    assert not radio.receiver.ec_lines, "the EC would restart without its OSD chip"
-    radio.event("EVT_VIRTUAL_EXIT")
+    for before, after, line in (("ON", "OFF", "led color 67"), ("OFF", "ON", "led color 3")):
+        radio.tap("LEDs " + before)
+        assert radio.color_of("LEDs " + after) == WANTED
+        assert take_line(radio) == line and "LEDs " + after in radio.texts()
+    radio.tap("LEDs ON")
+    take_line(radio)
 
-    radio.tap("ON")
-    assert radio.wait(25, is_done(radio)), radio.message()
-    assert radio.headline() == "F4  5800 MHz  ON" and radio.receiver.vtx.transmitting_mhz == 5800
-
-
-def take_look(radio):
-    assert radio.wait(20, is_done(radio)), radio.message()
-    lines = list(radio.receiver.ec_lines)
-    radio.receiver.ec_lines.clear()
-    radio.wait(6)
-    assert len(lines) == 1, f"nothing may follow a custom color: {lines}"
-    return lines[0]
+    radio = Radio(radio.receiver)  # closed and opened again
+    radio.wait(12)
+    radio.tap("LEDs")
+    assert "LEDs OFF" in radio.texts(), "the receiver has remembered it"
 
 
-def test_pilot_page(library):
+def test_led_changes_do_not_starve_the_vtx(library):
     radio = Radio(Receiver(library))
+    radio.wait(12)
+    radio.tap("LEDs")
+    for _ in range(8):
+        radio.tap("Next color")
+        radio.wait(4)
+    radio.tap("Back")
+    assert radio.headline() == "E3  5665 MHz  ON" and radio.color_of("VTX ON") == CONFIRMED
+
+
+def take_line(radio, has_second=True):
+    """The line that the EC got. One with the color and DRL's normal settings follows it."""
+    assert radio.wait(20, is_done(radio)), radio.message()
     radio.wait(6)
-    radio.choose("Pilots")
+    line, *others = radio.receiver.ec_lines
+    radio.receiver.ec_lines.clear()
+    assert others == ([f"led parameters {line.split()[-1]} 2 200 100"] if has_second else []), others
+    return line
+
+
+def test_pilots(library):
+    radio = Radio(Receiver(library))
+    radio.wait(12)
+    radio.choose("LEDs")
     assert radio.headline() == "Season 2025   1 / 12" and "Halowalker" in radio.texts()
+    assert radio.frame_of_the_pilot() == COLORS["WHITE"]
     radio.swipe("Left")
     assert radio.headline() == "Season 2025   2 / 12"
     radio.event("EVT_VIRTUAL_ENTER")
     radio.event()
     assert radio.frame_of_the_pilot() == WANTED
-    assert take_look(radio) == "led custom_color 0 1 255 80 255 0 255 255 255"
+    assert take_line(radio) == "led color 34"
     assert radio.frame_of_the_pilot() == CONFIRMED
 
     radio.swipe("Right")
@@ -454,33 +482,74 @@ def test_pilot_page(library):
     radio.event("EVT_VIRTUAL_PREV")  # past the first one
     radio.event()
     assert radio.headline() == "Season 2025   12 / 12"
-    for name, x in (("Halowalker", 400), ("Leviathann", 60)):  # tapping a neighbor
+    for name, x in (("Halowalker", 300), ("Leviathann", 40)):  # tapping a neighbor
         radio.event("EVT_TOUCH_TAP", (x, 100))
         radio.event()
-        assert name in radio.texts()
-    radio.event("EVT_VIRTUAL_NEXT_PAGE")  # there is only one season
-    radio.event()
-    assert radio.headline() == "Season 2025   1 / 12"
-    for _ in range(7):
+        assert name in radio.message()
+    for _ in range(8):
         radio.event("EVT_VIRTUAL_NEXT")
-    radio.event("EVT_TOUCH_TAP", (240, 100))
+    radio.wait(6)
+    assert radio.message().startswith("Noical: Blue/Yellow X")
+    radio.event("EVT_TOUCH_TAP", (170, 100))
     radio.event()
-    assert take_look(radio) == "led custom_color 0 1 255 0 110 255 255 150 0", "arms and body differ"
+    assert take_line(radio) == "led color 56"
+
+    radio.event("EVT_VIRTUAL_NEXT_PAGE")  # from the pilots to the buttons, and back
+    radio.event()
+    assert radio.selected() == "LEDs ON" and radio.message() == "Color of the LEDs: Blue/Yellow X"
+    radio.event("EVT_VIRTUAL_PREV")
+    radio.event()
+    assert radio.selected() == "Back"
+    radio.event("EVT_VIRTUAL_NEXT_PAGE")
+    radio.event("EVT_VIRTUAL_NEXT")
+    radio.event()
+    assert radio.headline() == "Season 2025   9 / 12"
     assert radio.event("EVT_VIRTUAL_EXIT") == 0
     radio.event()
     assert radio.headline() == "E3  5665 MHz  ON"
 
+
+def test_two_seasons(library):
+    radio = Radio(Receiver(library), seasons='{ name = "2025", { "One", color = 3 }, { "Two", color = 4 } },'
+                                             ' { name = "2026", { "Three", color = 5 } }')
     radio.tap("LEDs")
-    radio.tap("Pilots")
-    assert radio.headline() == "Season 2025   8 / 12"
-    radio.event("EVT_VIRTUAL_EXIT")
+    assert radio.headline() == "Season 2026   1 / 1", "starts with the newest"
+    for title in ("Season 2025   1 / 2", "Season 2025   2 / 2", "Season 2026   1 / 1"):
+        radio.swipe("Left")
+        assert radio.headline() == title
+
+
+def test_color_page(library):
+    receiver = Receiver(library)
+    radio = Radio(receiver)
+    radio.wait(12)
+    radio.tap("LEDs")
+    radio.tap("All colors")
+    for number, name in ((3, "Red"), (66, "White Starlight"), (68, "Red, Dimmed"), (74, "Green/Yellow Half-Arm")):
+        radio.tap_color(number)
+        assert take_line(radio) == f"led color {number}"
+        assert radio.message() == name
+    radio.tap("Back")
+    radio.choose("Next color")
+    assert take_line(radio) == "led color 3", "the first one follows the last one"
+    radio.choose("All colors")
+    assert radio.message() == "Red", "starts at the current one"
+    radio.event("EVT_VIRTUAL_NEXT")
+    radio.event("EVT_VIRTUAL_ENTER")
+    assert take_line(radio) == "led color 4"
+    assert radio.event("EVT_VIRTUAL_EXIT") == 0
     radio.event()
-    assert radio.headline() == "LEDs and pilot mode", "back to where it was opened"
+    assert radio.headline().startswith("Season"), "back at the LEDs"
+
+    for color in range(3, 75):  # the receiver takes all that the script has
+        if color != 67:
+            assert receiver.code.ec_settings_request(2, color, False, receiver.now_ms) == 0
+            receiver.run_ms(1100)
 
 
 def test_pictures_are_opened_once(library):
     radio = Radio(Receiver(library))
-    radio.tap("Pilots")
+    radio.tap("LEDs")
     for _ in range(40):
         before = len(radio.opened)
         radio.event("EVT_VIRTUAL_NEXT")
@@ -490,85 +559,42 @@ def test_pictures_are_opened_once(library):
     assert len(radio.opened) == 12 == len(set(radio.opened)) and "/SCRIPTS/CTMVTX/2025/mckfpv.png" in radio.opened
 
 
-def test_led_page(library):
+def test_pilot_mode(library):
     radio = Radio(Receiver(library))
     receiver = radio.receiver
     radio.wait(6)
     radio.tap("LEDs")
-    assert radio.headline() == "LEDs and pilot mode"
-
-    color, brightness, pattern, speed = range(4)  # the rows
-    radio.tap("Set", speed)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 3 2 255 100"
-    radio.wait(6)
-    radio.tap("-", color)  # not below 3
-    radio.tap("+", color)
-    radio.tap("Set", color)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led color 4" and not receiver.ec_lines
-    radio.wait(6)
-
-    for _ in range(5):
-        radio.tap("-", brightness)
-    radio.tap("Set", brightness)
-    assert take_look(radio) == "led custom_color 0 1 255 128 0 85 128 0 85", "half of Halowalker"
-    radio.tap("-", pattern)  # not below 1
-    radio.tap("+", pattern)
-    radio.tap("Set", pattern)
-    assert take_look(radio) == "led custom_color 0 2 255 128 0 85 128 0 85"
-    for _ in range(12):
-        radio.tap("+", pattern)
-    for _ in range(25):
-        radio.tap("-", speed)
-    radio.tap("Set", speed)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 0 2 255 5", \
-        "the second number is never the pattern, because 0 and 5 keep the LEDs dark"
-    radio.wait(6)
-
-    radio.tap("LEDs OFF")
-    assert radio.color_of("LEDs OFF") == WANTED
-    assert take_look(radio) == "led custom_color 0 1 255 0 0 0 0 0 0" and radio.color_of("LEDs OFF") == CONFIRMED
-    radio.tap("Set", brightness)
-    assert take_look(radio) == "led custom_color 0 10 255 128 0 85 128 0 85", "the last pattern"
-    assert radio.color_of("LEDs OFF") == BUTTON, "on again"
-
-    for _ in range(2):  # the same button twice is not a repeated request
-        radio.choose("Next color")
-        assert radio.wait(20, is_done(radio)), radio.message()
-        assert receiver.ec_lines.pop() == "led advance" and not receiver.ec_lines
-        radio.wait(6)
-
-    for button, line in (("Mode ON", "set pilot_mode 1"), ("Mode OFF", "set pilot_mode 0")):
+    for button, line in (("Pilot mode ON", "set pilot_mode 1"), ("Pilot mode OFF", "set pilot_mode 0")):
         radio.tap(button)
         assert radio.color_of(button) == WANTED
         assert radio.wait(20, is_done(radio)) and "restarts" in radio.message(), radio.message()
-        assert receiver.ec_lines.pop() == line and radio.color_of(button) == CONFIRMED
-        radio.wait(6)
-    assert radio.color_of("Mode ON") != CONFIRMED
+        assert take_line(radio, False) == line and radio.color_of(button) == CONFIRMED
+    assert radio.color_of("Pilot mode ON") != CONFIRMED
     assert receiver.vtx.tune_count == 0 and radio.event("EVT_VIRTUAL_EXIT") == 0
     assert radio.headline() == "E3  5665 MHz  ON", "back at the VTX"
 
 
-def test_led_page_when_it_does_not_work(library):
+def test_leds_when_it_does_not_work(library):
     receiver = Receiver(library)
     radio = Radio(receiver)
     radio.wait(6)
     radio.tap("LEDs")
     receiver.is_armed = True
-    radio.tap("Mode ON")
+    radio.tap("Pilot mode ON")
     assert radio.wait(20, lambda: "disarm" in radio.message()) and not receiver.ec_lines
     receiver.is_armed = False
     radio.wait(15)
 
     receiver.has_ec = False
-    radio.tap("Mode ON")
+    radio.tap("Pilot mode ON")
     assert radio.wait(20, lambda: "EC does not answer" in radio.message()), radio.message()
-    assert radio.color_of("Mode ON") == BUTTON
+    assert radio.color_of("Pilot mode ON") == BUTTON
     receiver.has_ec = True
     radio.wait(6)
 
     receiver.code.ec_remote_handle = lambda *_: False  # firmware 1.1
     radio.tap("Next color")
-    assert radio.wait(35, lambda: "1.3.1" in radio.message()), radio.message()
+    assert radio.wait(35, lambda: "1.4.0" in radio.message()), radio.message()
 
 
 def test_led_steps_are_not_repeated(library):
@@ -578,7 +604,8 @@ def test_led_steps_are_not_repeated(library):
         radio.tap("LEDs")
         radio.tap("Next color")
         is_confirmed = radio.wait(45, is_done(radio))
-        assert len(radio.receiver.ec_lines) == 1 if is_confirmed else len(radio.receiver.ec_lines) <= 1
+        colors = [line for line in radio.receiver.ec_lines if line.startswith("led color")]
+        assert len(colors) == 1 if is_confirmed else len(colors) <= 1
 
 
 def test_bad_link(library):
@@ -667,23 +694,26 @@ def save_pictures(library, folder, pictures=None):
     radio.save_picture(folder / "vtx-keypad.png")
     radio.event("EVT_VIRTUAL_EXIT")
     radio.tap("LEDs")
-    radio.tap("Mode ON")
+    radio.tap("Pilot mode ON")
     radio.wait(20, is_done(radio))
-    radio.save_picture(folder / "led-page.png")
-    radio.tap("Pilots")
+    radio.wait(6)
     for _ in range(7):
         radio.swipe("Left")
     radio.event("EVT_VIRTUAL_ENTER")
     radio.wait(20, is_done(radio))
-    radio.save_picture(folder / "pilot-page.png")
+    radio.wait(6)
+    radio.save_picture(folder / "led-page.png")
+    radio.tap("All colors")
+    radio.save_picture(folder / "color-page.png")
 
 
 def main():
     random.seed(1)
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
-                 test_off_twice_cuts_the_power, test_pilot_page, test_pictures_are_opened_once,
-                 test_led_page, test_led_page_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
+                 test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
+                 test_two_seasons, test_color_page, test_pictures_are_opened_once,
+                 test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
                  test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
         test(sys.argv[1])
         print("ok", test.__name__)
