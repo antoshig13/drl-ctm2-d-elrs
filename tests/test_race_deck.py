@@ -615,7 +615,7 @@ def test_drone_preview(library):
         colors = [item[-1] for item in radio.drawn[picture - 21:picture]]
         return colors[0:16:2], colors[16:]
 
-    red, blue, yellow, white = 0xD00000, 0x0033FF, 0xD08100, 0xFFFFFF
+    red, blue, yellow, white = 0xD00000, 0x0068FF, 0xD0B800, 0xFFFFFF
     for number, *looks in ((3, ([red] * 8, [red] * 5)),
                            (4, ([red] * 8, [white] * 5), ([red] * 8, [LED_OFF] * 5)),
                            (53, ([blue] * 8, [yellow] * 5), ([yellow] * 8, [blue] * 5)),
@@ -810,7 +810,7 @@ def save_pattern_guide(library, path):
         for line, text, size in ((143, name, 15), (160, description, 11)):
             font = ImageFont.truetype("DejaVuSans-Bold.ttf" if size == 15 else "DejaVuSans.ttf", size)
             draw.text((x + 10, y + line), text, fill="white" if size == 15 else "#B0B2BA", font=font)
-    guide.quantize(256).save(path)
+    guide.save(path)
 
 
 def main():
