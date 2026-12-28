@@ -47,9 +47,9 @@ local SEASONS = {
 }
 local PICTURES = "/SCRIPTS/CTMVTX/"
 
--- What the LED page starts with. The brightness in percent applies to the pilots' colors. Which
--- colors and patterns exist is up to the LED controller. Pattern or speed 0 made the LEDs go dark.
-local led = { color = 0, brightness = 100, pattern = 1, speed = 30 }
+-- What the LED page starts with. The brightness in percent and the pattern apply to the pilots'
+-- colors. Speed 100 is DRL's own.
+local led = { color = 3, brightness = 100, pattern = 1, speed = 100 }
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
@@ -71,9 +71,12 @@ local THIS_SCRIPT = 0xEF
 local GET, SET, STATUS = 0x10, 0x11, 0x90
 local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
 local EC_SET, EC_RESULT = 0x12, 0x91
-local NEXT_COLOR, COLOR, PATTERN, PILOT_MODE, LOOK = 1, 2, 4, 5, 6
+local NEXT_COLOR, COLOR, PARAMETERS, PILOT_MODE, LOOK = 1, 2, 4, 5, 6
 local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED, POWER_CUT = 1, 2, 4, 8, 16, 32, 64
-local LOOK_COLOR = 0 -- USER_LED_LOOK_COLOR in config/user_config.h of the receiver
+local LOOK_COLOR = 0 -- where the LED controller keeps the colors of a pilot
+local FIRST_COLOR, LAST_COLOR = 3, 74 -- 1 and 2 are its failsafe and beacon lights
+local SOLID, LAST_PATTERN = 1, 10 -- 11 and 12 are its beacon and failsafe lights too
+local SHOW_COLORS = 2 -- its state. With 0 or 5 the LEDs stay dark, with 5 even after a power cycle
 local OUTPUT_OFF, OUTPUT_ON, OUTPUT_POWER_CUT = 0, 1, 2
 
 -- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
@@ -201,7 +204,7 @@ local function showPilot(pilot)
 end
 
 local function switchLedsOff()
-  start({ setting = LOOK, look = "off" }, { EC_SET, LOOK, led.pattern, 0, 0, 0, 0, 0, 0 })
+  start({ setting = LOOK, look = "off" }, { EC_SET, LOOK, SOLID, 0, 0, 0, 0, 0, 0 })
 end
 
 local function finish(text)
@@ -270,7 +273,7 @@ local function handleEcResult(number, result)
     pilotMode = request.value
     finish("Done, the EC saves it and restarts")
   else
-    if request.setting ~= PATTERN then
+    if request.setting ~= PARAMETERS then
       look = request.look
     end
     finish("Done, the EC passed it on to the LEDs")
@@ -430,13 +433,13 @@ local function setLook()
 end
 
 local function setSpeed()
-  changeEc(PATTERN, look and LOOK_COLOR or led.color, led.pattern, 255, led.speed)
+  changeEc(PARAMETERS, look and LOOK_COLOR or led.color, SHOW_COLORS, 255, led.speed)
 end
 
 local LED_ROWS = {
-  { name = "Color", key = "color", step = 1, min = 0, max = 255, set = function() changeEc(COLOR, led.color) end },
+  { name = "Color", key = "color", step = 1, min = FIRST_COLOR, max = LAST_COLOR, set = function() changeEc(COLOR, led.color) end },
   { name = "Brightness %", key = "brightness", step = 10, min = 10, max = 100, set = setLook },
-  { name = "Pattern", key = "pattern", step = 1, min = 1, max = 255, set = setLook },
+  { name = "Pattern", key = "pattern", step = 1, min = SOLID, max = LAST_PATTERN, set = setLook },
   { name = "Speed", key = "speed", step = 5, min = 5, max = 255, set = setSpeed },
 }
 

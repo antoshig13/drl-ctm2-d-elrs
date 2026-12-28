@@ -285,7 +285,7 @@ static void test_console_lines(void)
         {EC_SETTING_NEXT_COLOR, {0}, "led advance"},
         {EC_SETTING_COLOR, {0}, "led color 0"},
         {EC_SETTING_COLOR, {3}, "led color 3"},
-        {EC_SETTING_PATTERN, {255, 255, 255, 255}, "led parameters 255 255 255 255"},
+        {EC_SETTING_PARAMETERS, {74, 2, 255, 255}, "led parameters 74 2 255 255"},
         {EC_SETTING_PILOT_MODE, {1}, "set pilot_mode 1"},
         {EC_SETTING_PILOT_MODE, {0}, "set pilot_mode 0"},
     };
@@ -307,7 +307,7 @@ static void test_console_lines(void)
 static void test_look(void)
 {
     static const uint8_t PILOT[EC_SETTING_MAX_VALUES] = {1, 0, 120, 255, 255, 150, 0};
-    static const uint8_t WIDEST[EC_SETTING_MAX_VALUES] = {255, 255, 255, 255, 255, 255, 255};
+    static const uint8_t WIDEST[EC_SETTING_MAX_VALUES] = {12, 255, 255, 255, 255, 255, 255};
 
     open();
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_LOOK, PILOT, false, now_ms));
@@ -319,7 +319,7 @@ static void test_look(void)
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_result());
 
     CHECK_EQUAL(EC_RESULT_OK, ec_settings_request(EC_SETTING_LOOK, WIDEST, false, now_ms));
-    CHECK(took_line("led custom_color 0 255 255 255 255 255 255 255 255"));
+    CHECK(took_line("led custom_color 0 12 255 255 255 255 255 255 255"));
     run_ms(&DISARMED, 501); /* nobody answers */
     CHECK(!ec_settings_is_busy());
     CHECK_EQUAL(EC_RESULT_NO_ANSWER, ec_settings_result());
@@ -345,14 +345,19 @@ static void test_refused_settings(void)
     open();
     CHECK_EQUAL(EC_RESULT_ARMED, ec_settings_request(EC_SETTING_COLOR, values, true, now_ms));
     CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_PILOT_MODE, values, false, now_ms));
-    for (int i = 0; i < 3; i++) /* no pattern, no brightness or no speed */
-    {
-        uint8_t pattern[EC_SETTING_MAX_VALUES] = {0, 1, 1, 1};
 
-        pattern[1 + i] = 0;
-        CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_PATTERN, pattern, false, now_ms));
+    /* A state that is not "colors", such as the two dark ones, then speed 0, and a color that does not exist. */
+    static const uint8_t WRONG_PARAMETERS[][EC_SETTING_MAX_VALUES] = {
+        {3, 0, 255, 100}, {3, 1, 255, 100}, {3, 5, 255, 100}, {3, 2, 255, 0}, {75, 2, 255, 100},
+    };
+    for (size_t i = 0; i < sizeof(WRONG_PARAMETERS) / sizeof(WRONG_PARAMETERS[0]); i++)
+    {
+        CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE,
+                    ec_settings_request(EC_SETTING_PARAMETERS, WRONG_PARAMETERS[i], false, now_ms));
     }
     CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_LOOK, (const uint8_t[7]){0, 255}, false, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_LOOK, (const uint8_t[7]){13, 255}, false, now_ms));
+    CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request(EC_SETTING_COLOR, (const uint8_t[7]){75}, false, now_ms));
     CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request((ec_setting_t)0, values, false, now_ms));
     CHECK_EQUAL(EC_RESULT_OUT_OF_RANGE, ec_settings_request((ec_setting_t)3, values, false, now_ms));
     CHECK(!ec_link_send_console_line("a line that is a good bit longer than what the EC link accepts", now_ms));

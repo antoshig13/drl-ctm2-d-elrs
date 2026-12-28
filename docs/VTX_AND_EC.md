@@ -101,9 +101,9 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 |---|---|---|
 | Next color | `led next` | `led advance` |
 | Color | `led color 3` | `led color 3` |
-| Pilot, Brightness, Pattern | `led look 1 255 0 0 0 0 255` | `led custom_color 0 1 255 255 0 0 0 0 255`: color to overwrite, pattern, brightness, RGB of the arms, RGB of the body |
+| Pilot, Brightness, Pattern | `led look 1 255 0 0 0 0 255` | `led custom_color 0 1 255 255 0 0 0 0 255`: slot (always 0), pattern, brightness, RGB of the arms, RGB of the body |
 | LEDs OFF | `led off` | the same with six zeros |
-| Speed | `led pattern 3 2 255 30` | `led parameters 3 2 255 30`: color, pattern, brightness, frames per second |
+| Speed | `led speed 3 100` | `led parameters 3 2 255 100`: color, state (always 2), brightness (only for GIFs), speed |
 | Mode ON, OFF | `pilot on`, `pilot off` | `set pilot_mode 1`, `set pilot_mode 0` |
 
 ![The pilot page](images/pilot-page.png)
@@ -113,16 +113,40 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
   table, with numbers up to 255, and never text from the radio.
 - The EC acknowledges that it took a line. It passes LED commands on without an answer, so "Done" does not prove that the
   LEDs changed.
-- Which colors and patterns exist, and whether they are kept after a power cycle, is decided by the LED controller. Its
-  firmware is not known, so what each number for the pattern does has to be tried out.
-- `led custom_color` shows on the LEDs at once: the line in the table made the arms red and the body blue on the real drone. Nothing
-  may follow it. 1.3.0 sent `led color` right after it, and the colors never showed.
-- `led brightness` of the EC did nothing on the real drone. So the script makes the red, green and blue smaller instead.
-- `led parameters` with pattern 0 made the LEDs dark, and they took no more changes. The receiver refuses a 0 for the pattern, the
-  brightness and the speed.
-- The pilots use the LED controller's color 0 (`USER_LED_LOOK_COLOR`).
+- `led custom_color` shows on the LEDs at once. The line in the table made the arms red and the body blue on the real drone. Only
+  slot 0 is free: 1.3.0 used slot 1, and nothing happened.
+- `led brightness` only changes GIF animations. So the script makes the red, green and blue smaller instead.
+- **The second number of `led parameters` is a state, not a pattern.** 0 keeps the LEDs dark until a restart, and **5 even after a restart**. 2 is
+  the normal one, and the receiver sends no other. `led console set animation_state 2` on the EC's USB console should bring dark LEDs back.
+- Custom colors are lost without power. The built-in ones are remembered.
 - The LED controller answers `led color` with an `ACK/NACK` on the EC's USB console, and `led custom_color` with nothing, although it works.
 - Changes are refused while armed, and in particular the pilot mode, because it restarts the EC.
+
+### Built-in colors and patterns
+
+Read from the firmware of the LED controller, version 23, an ATSAMD51J19. Not all of them were seen on the drone.
+
+| Colors | Numbers |
+|---|---|
+| Solid | 3 red, 6 white, 8 maroon, 10 violet, 12 and 14 purple, 18 dark blue, 20 and 22 blue, 25 light blue, 27 teal, 29 green, 33 lime, 35 yellow, 38 amber, 41 orange, 43 salmon, 45 pink, 47 pink with a white body, 50 hot pink |
+| Body blinks white | 4 red, 9 maroon, 11 violet, 13 and 15 purple, 19 dark blue, 21 and 23 blue, 26 light blue, 28 teal, 30 and 31 green, 36 yellow, 39 amber, 42 orange, 44 salmon, 46 and 48 pink, 51 hot pink |
+| Body blinks purple | 17 violet |
+| Half of each arm | 5 red, 7 white, 16 purple, 24 blue, 32 green, 37 yellow, 40 amber, 49 pink |
+| Half arms, two colors | 34 lime and white, 54 red and blue, 58 purple and yellow, 70 purple and white, 71 yellow and orange, 72 orange and white, 73 light blue and white, 74 green and yellow |
+| Arms and body swap | 52 red and white, 53 blue and yellow |
+| X | 55 red and white, 56 blue and yellow, 57 red and blue, 59 purple and yellow, 60 green and white, 61 green and blue |
+| Disco, sparkle | 62 white, 63 green, 64 blue, 65 green and blue, 66 starlight |
+| Special | 0 custom, 1 failsafe, 2 beacon, 67 none, 68 dim red, 69 dim white |
+
+| Pattern | Looks like |
+|---|---|
+| 1 | solid |
+| 2, 3 | body blinks, everything blinks |
+| 4 | arms and body swap colors |
+| 5, 6 | X, half arms |
+| 7 | disco |
+| 8, 9, 10 | arms sparkle, body sparkles, everything sparkles |
+| 11, 12 | beacon and failsafe, in their own colors. The script does not offer them |
 
 **What the pilot mode does**, read from the EC's original firmware: it is a switch, on or off. Setting it also sets three
 others, saves all four, and restarts the EC.

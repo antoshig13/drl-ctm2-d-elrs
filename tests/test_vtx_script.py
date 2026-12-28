@@ -498,12 +498,13 @@ def test_led_page(library):
     assert radio.headline() == "LEDs and pilot mode"
 
     color, brightness, pattern, speed = range(4)  # the rows
-    radio.tap("-", color)  # not below 0
-    for _ in range(3):
-        radio.tap("+", color)
-    assert "3" in radio.texts()
+    radio.tap("Set", speed)
+    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 3 2 255 100"
+    radio.wait(6)
+    radio.tap("-", color)  # not below 3
+    radio.tap("+", color)
     radio.tap("Set", color)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led color 3" and not receiver.ec_lines
+    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led color 4" and not receiver.ec_lines
     radio.wait(6)
 
     for _ in range(5):
@@ -514,17 +515,21 @@ def test_led_page(library):
     radio.tap("+", pattern)
     radio.tap("Set", pattern)
     assert take_look(radio) == "led custom_color 0 2 255 128 0 85 128 0 85"
-    for _ in range(10):
+    for _ in range(12):
+        radio.tap("+", pattern)
+    for _ in range(25):
         radio.tap("-", speed)
     radio.tap("Set", speed)
-    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 0 2 255 5", "never a 0"
+    assert radio.wait(20, is_done(radio)) and receiver.ec_lines.pop() == "led parameters 0 2 255 5", \
+        "the second number is never the pattern, because 0 and 5 keep the LEDs dark"
     radio.wait(6)
 
     radio.tap("LEDs OFF")
     assert radio.color_of("LEDs OFF") == WANTED
-    assert take_look(radio) == "led custom_color 0 2 255 0 0 0 0 0 0" and radio.color_of("LEDs OFF") == CONFIRMED
+    assert take_look(radio) == "led custom_color 0 1 255 0 0 0 0 0 0" and radio.color_of("LEDs OFF") == CONFIRMED
     radio.tap("Set", brightness)
-    assert take_look(radio).endswith("128 0 85") and radio.color_of("LEDs OFF") == BUTTON, "on again"
+    assert take_look(radio) == "led custom_color 0 10 255 128 0 85 128 0 85", "the last pattern"
+    assert radio.color_of("LEDs OFF") == BUTTON, "on again"
 
     for _ in range(2):  # the same button twice is not a repeated request
         radio.choose("Next color")

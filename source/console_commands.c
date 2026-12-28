@@ -155,7 +155,7 @@ static void print_help(void)
                   "led next         next color\r\n"
                   "led color 3\r\n"
                   "led look 1 255 0 0 0 0 255    pattern, RGB of the arms, RGB of the body\r\n"
-                  "led pattern 1 1 255 30        color, pattern, brightness, frames per second\r\n"
+                  "led speed 3 100   color, frames per second\r\n"
                   "led off\r\n"
                   "pilot on, pilot off      restarts the EC\r\n"
                   "ec               values from the EC\r\n");
@@ -282,8 +282,11 @@ static bool parse_led_command(char *const words[MAX_WORDS], unsigned count, ec_s
         *setting = EC_SETTING_LOOK;
         return parse_bytes(&words[2], EC_SETTING_MAX_VALUES, values);
     }
-    *setting = EC_SETTING_PATTERN;
-    return count == 6U && strcmp(words[1], "pattern") == 0 && parse_bytes(&words[2], 4, values);
+    *setting = EC_SETTING_PARAMETERS;
+    values[1] = EC_LED_STATE_COLORS;
+    values[2] = UINT8_MAX; /* the brightness, only for GIFs */
+    return count == 4U && strcmp(words[1], "speed") == 0 && parse_bytes(&words[2], 1, &values[0]) &&
+           parse_bytes(&words[3], 1, &values[3]);
 }
 
 static bool parse_pilot_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting,

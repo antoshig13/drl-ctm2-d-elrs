@@ -18,14 +18,17 @@
 
 #define EC_SETTING_MAX_VALUES 7U
 
+/* The LED controller also has states that keep the LEDs dark, one of them even after a power cycle. */
+#define EC_LED_STATE_COLORS 2U
+
 typedef enum
 {
     EC_SETTING_NEXT_COLOR = 1, /* no value */
-    EC_SETTING_COLOR = 2,      /* the number of the color */
-    /* 3 was "led brightness", which does nothing on the real drone */
-    EC_SETTING_PATTERN = 4,    /* color, pattern, brightness, frames per second. The last three not 0 */
+    EC_SETTING_COLOR = 2,      /* its number, up to 74 */
+    /* 3 was "led brightness", which the LED controller only uses for GIFs */
+    EC_SETTING_PARAMETERS = 4, /* color, state (always EC_LED_STATE_COLORS), brightness, speed (not 0) */
     EC_SETTING_PILOT_MODE = 5, /* 0 or 1 */
-    EC_SETTING_LOOK = 6,       /* pattern, red, green, blue of the arms, the same of the body */
+    EC_SETTING_LOOK = 6,       /* pattern 1 to 12, red, green, blue of the arms, the same of the body */
 } ec_setting_t;
 
 typedef enum

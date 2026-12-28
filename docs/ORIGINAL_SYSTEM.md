@@ -237,7 +237,6 @@ amplifiers behind it and has not been measured.
 ## Still open
 
 - Which leg of the VTX does PTC2 reach, and does it also power the OSD?
-- What does the LED controller do with each pattern number, and why did pattern 0 make it stop?
 - What do PTB19, PTC5 and PTE3 of the receiver drive?
 - Which part exactly is the "65" chip?
 - What does each of the VTX's two transmit switches, RB14 and RB15, control?

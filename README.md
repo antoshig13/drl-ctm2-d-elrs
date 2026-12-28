@@ -105,9 +105,9 @@ flowchart LR
 - **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
-The firmware is **[elrs-rx-mk22-v1.3.1.hex](firmware/elrs-rx-mk22-v1.3.1.hex)**.
+The firmware is **[elrs-rx-mk22-v1.3.2.hex](firmware/elrs-rx-mk22-v1.3.2.hex)**.
 
-> **Still to be tried on the real drone in 1.3.1:** the pilots, *LEDs OFF*, *Brightness*, *Pattern* and *Speed*. The LED command behind the
+> **Still to be tried on the real drone in 1.3.2:** the pilots, *LEDs OFF*, *Brightness*, *Pattern* and *Speed*. The LED command behind the
 > first four works there when it is typed on the EC's own console.
 
 ### 1. Install pyOCD
@@ -154,7 +154,7 @@ Keep `auto_unlock=false`. Without it, pyOCD **erases** a locked chip to get in. 
 Open a terminal in the unpacked project folder and run this:
 
 ```
-pyocd flash -t k22f firmware/elrs-rx-mk22-v1.3.1.hex
+pyocd flash -t k22f firmware/elrs-rx-mk22-v1.3.2.hex
 ```
 
 If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
@@ -162,7 +162,7 @@ If the chip is locked, pyOCD erases it first. When it has finished, unplug the b
 If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
 
 ```
-pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.1.hex
+pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.3.2.hex
 ```
 
 Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
@@ -283,15 +283,18 @@ In the script, press **LEDs**. Changes are refused while the drone is armed, lik
 | Button | What it does |
 |---|---|
 | **-**, **+** | change the number on the screen. Nothing is sent yet |
-| **Set** at Color | shows one of the LED controller's own numbered colors |
+| **Set** at Color | shows one of the LED controller's own colors, 3 to 74. [The list](docs/VTX_AND_EC.md#built-in-colors-and-patterns) |
 | **Set** at Brightness or Pattern | sends the colors of the chosen pilot again, with that brightness and pattern |
-| **Set** at Speed | sends the speed of the pattern |
+| **Set** at Speed | sets the speed of the patterns. 100 is DRL's own, lower is slower |
 | **Next color** | goes one color further |
 | **LEDs OFF** | makes all LEDs dark. Choose a pilot or a color to bring them back |
 | **Mode ON**, **Mode OFF** | sets DRL's pilot mode. It is saved, and the EC restarts |
 
-The drone's EC confirms that it took a command. The LEDs themselves never answer, so the page cannot show what is set now, and which
-color and pattern belongs to which number has to be tried out. If the LEDs stay dark and take no changes, unplug the battery and plug it in again.
+The drone's EC confirms that it took a command. The LEDs themselves never answer, so the page cannot show what is set now.
+
+**After a power cycle** the drone shows its last built-in color again. The colors of a pilot are not kept, so choose the pilot again.
+
+**If the LEDs stay dark and take no changes,** press **Set** at Speed. If that does not help, unplug the battery and plug it in again.
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
 
@@ -339,5 +342,5 @@ This firmware is free software under the **GPL-3.0**, like [ExpressLRS](https://
 SHA-256 of the firmware file:
 
 ```
-5164b148b72857edc932b557103285d920145c6314180f45ad4a580970b5a765  elrs-rx-mk22-v1.3.1.hex
+311f13a1242faa40f56e38944e12c8f7da4259008241d7ba6496dbaca3c5dc0f  elrs-rx-mk22-v1.3.2.hex
 ```

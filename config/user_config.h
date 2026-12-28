@@ -64,12 +64,6 @@
 #define USER_VTX_SWITCH_CHANNEL 12
 #define USER_VTX_SWITCH_MHZ {5658, 5695, 5760, 5800, 5880, 5917} /* R1 R2 F2 F4 R7 R8 */
 
-/*
- * Which of the LED controller's numbered colors the pilots and "LEDs off" of the radio's script
- * overwrite. The others stay as DRL made them.
- */
-#define USER_LED_LOOK_COLOR 0
-
 /* Name shown in the "Other Devices" page of the radio's ELRS Lua script. */
 #define USER_DEVICE_NAME "CTM 915 RX"
 

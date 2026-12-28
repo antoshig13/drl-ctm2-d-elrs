@@ -208,7 +208,7 @@ def test_leds_and_pilot_mode(bench):
 
     ec = EcConsole(bench.device)
     for command, line in ((b"led next\r", "led advance"), (b"led color 3\r", "led color 3"),
-                          (b"led pattern 3 2 50 30\r", "led parameters 3 2 50 30"),
+                          (b"led speed 3 50\r", "led parameters 3 2 255 50"),
                           (b"pilot on\r", "set pilot_mode 1"), (b"pilot off\r", "set pilot_mode 0")):
         bench.device.console.clear()
         bench.device.console_input += command
@@ -221,7 +221,7 @@ def test_leds_and_pilot_mode(bench):
     assert ec.lines == ["led custom_color 0 1 255 255 0 0 0 0 255"]
     ec.lines.clear()
     for command, answer in ((b"led color 256\r", "led next"), (b"pilot\r", "led next"),
-                            (b"led pattern 1 2 3 0\r", "out of range")):
+                            (b"led speed 3 0\r", "out of range")):
         bench.device.console.clear()
         bench.device.console_input += command
         run_until(lambda: answer in bench.console())
