@@ -294,9 +294,11 @@ number of a color. The seasons follow each other, and the script starts with the
 1. Take the propellers off, and plug in the drone's battery.
 2. Copy [`tools/edgetx/pitstop.lua`](tools/edgetx/pitstop.lua) and [`firmware/ctm_rx.bin`](firmware/ctm_rx.bin) to `/SCRIPTS/TOOLS/` on the SD card. Delete an old `pitstop.luac` there.
 3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
-4. Disarm, keep the radio close, and start **SYS > Tools > DRL OTA Pit Stop**.
+4. Disarm, keep the radio close, start **SYS > Tools > DRL OTA Pit Stop**, and press **ENTER**.
 
 The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
+
+**Just want to see the flight?** Before you press ENTER, tap the checkered gate three times quickly. This plays a demo of 15 seconds that sends nothing. It needs no drone and no `ctm_rx.bin`.
 
 > `ctm_rx.bin` is only for updates over the air. Never flash it with a debug probe.
 

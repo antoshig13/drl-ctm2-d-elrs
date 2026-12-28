@@ -21,6 +21,8 @@ import usb_update  # noqa: E402  (the path has to be set first)
 
 STAGING = 0x40000
 READY_TO_INSTALL = 2
+ENTER, EXIT, TAP = 1, 2, 3  # events of EdgeTX, the numbers do not matter
+FINISH = (424, 132)  # the checkered gate
 
 
 class Receiver:
@@ -87,6 +89,7 @@ class EdgeTx(Screen):
         super().__init__(self.lua)
         environment = self.lua.globals()
         self.lua.execute("math.atan2 = math.atan2 or math.atan")  # EdgeTX has the older Lua
+        environment.EVT_VIRTUAL_ENTER, environment.EVT_VIRTUAL_EXIT, environment.EVT_TOUCH_TAP = ENTER, EXIT, TAP
         environment.bit32 = self.lua.execute(BIT32)
         environment.getTime = lambda: int(receiver.now_s * 100)
         environment.crossfireTelemetryPush = self._push
@@ -116,9 +119,18 @@ class EdgeTx(Screen):
         frame = self.receiver.answers.popleft()
         return frame[2], self.lua.table(*frame[3:-1])
 
-    def run(self, limit_s=3600, on_picture=lambda: None):
+    def start(self):
         self.script.init()
         self.script.run(0)
+        assert not self.receiver.requests, "nothing is sent before ENTER"
+        self.script.run(ENTER)
+
+    def tap(self, x, y, wait_s=0.3):
+        self.receiver.pass_time(wait_s)
+        self.script.run(TAP, self.lua.table(x=x, y=y))
+
+    def run(self, limit_s=3600, on_picture=lambda: None):
+        self.start()
         while "Press RTN" not in self.texts() and self.receiver.now_s < limit_s:
             self.receiver.pass_time(0.03)
             self.script.run(0)
@@ -185,6 +197,45 @@ def test_drone_flies_the_course(library):
     assert max(steps) < 45 and sum(steps) > 700, "it does not jump, and takes the whole course"
 
 
+def test_demo(library):
+    for image in (make_image(), None):  # also without the file
+        receiver = Receiver(library, 0)
+        radio = EdgeTx(receiver, image)
+        radio.receiver.push = None  # sending anything fails
+        radio.script.init()
+        for _ in range(4):
+            radio.tap(*FINISH, wait_s=1.5)  # too slow
+        radio.tap(100, 100)
+        assert "RX firmware updater" in radio.texts()
+        for _ in range(3):
+            radio.tap(*FINISH)
+        assert "DEMO, nothing is sent" in radio.texts() and "Demo 0 %" in radio.texts()
+        positions = []
+        while "Demo finished" not in radio.texts():
+            receiver.pass_time(0.05)
+            radio.script.run(ENTER)  # does not start an update
+            positions.append(radio.drone())
+        assert 14 < len(positions) * 0.05 < 16 and math.dist(positions[-1], FINISH) < 2
+        assert radio.script.run(EXIT) == 0 and "RX firmware updater" in radio.texts(), "back at the start"
+        assert ("ENTER: start" in radio.texts()) == (image is not None)
+        assert radio.script.run(EXIT) == 1
+
+    receiver, image = Receiver(library, 0), make_image()
+    radio = EdgeTx(receiver, image)
+    radio.start()
+    while not any("Sending 5 %" in text for text in radio.texts()):
+        receiver.pass_time(0.03)
+        radio.script.run(0)
+    for _ in range(3):
+        radio.tap(*FINISH)
+    assert "RX firmware updater" in radio.texts(), "no demo during an update"
+
+    radio = EdgeTx(Receiver(library, 0), make_image())
+    radio.script.init()
+    radio.tap(400, 250)
+    assert "Keep the power on" in radio.texts(), "the button starts it too"
+
+
 def test_edgetx_script_on_a_small_screen(library):
     radio = EdgeTx(Receiver(library, 0), None)
     globals_ = radio.lua.globals()
@@ -199,11 +250,20 @@ def test_edgetx_script_on_a_small_screen(library):
 def save_pictures(library, folder):
     for name, progress in (("start", 0), ("halfway", 0.55)):
         radio = EdgeTx(Receiver(library, 0), make_image())
-        radio.run(on_picture=lambda: None, limit_s=0)
+        radio.start()
         while f"Sending {progress * 100:.0f} %" not in radio.texts():
             radio.receiver.pass_time(0.03)
             radio.script.run(0)
         radio.save_picture(folder / f"update-{name}.png")
+    radio = EdgeTx(Receiver(library, 0), make_image())
+    radio.script.init()
+    radio.script.run(0)
+    radio.save_picture(folder / "update-ready.png")
+    for _ in range(3):
+        radio.tap(*FINISH)
+    radio.receiver.pass_time(9)
+    radio.script.run(0)
+    radio.save_picture(folder / "update-demo.png")
     radio = EdgeTx(Receiver(library, 0), make_image())
     assert "Done" in radio.run()
     radio.save_picture(folder / "update-finish.png")
@@ -220,8 +280,9 @@ def test_edgetx_script_reports_errors(library):
 
 def main():
     random.seed(1)
-    for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script, test_drone_flies_the_course,
-                 test_edgetx_script_on_a_small_screen, test_edgetx_script_reports_errors):
+    for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script,
+                 test_drone_flies_the_course, test_demo, test_edgetx_script_on_a_small_screen,
+                 test_edgetx_script_reports_errors):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:

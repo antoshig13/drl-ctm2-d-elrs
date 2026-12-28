@@ -143,7 +143,7 @@ flash has to be over SWD.
 1. Copy `tools/edgetx/pitstop.lua` and your `elrs-rx-mk22_ota.bin`, renamed to
    `ctm_rx.bin`, to `/SCRIPTS/TOOLS/` on the SD card.
 2. Connect to the receiver, disarm, keep both close together.
-3. Start *DRL OTA Pit Stop* from the Tools page.
+3. Start *DRL OTA Pit Stop* from the Tools page, and press ENTER.
 
 **With a computer,** if the USB port of your transmitter module accepts CRSF:
 
