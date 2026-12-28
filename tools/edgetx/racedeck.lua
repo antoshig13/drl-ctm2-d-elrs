@@ -32,7 +32,7 @@ local BANDS = {
 -- The same limits as in config/user_config.h. The receiver checks them again.
 local MIN_MHZ, MAX_MHZ = 5645, 5945
 
-local FOLDER = "/SCRIPTS/RACEDECK/" -- of the pictures
+local FOLDER = "/SCRIPTS/RACEDECK" -- of the pictures. The radio does not open a folder with a / at the end
 
 -- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
 -- the selected button, yellow is on its way, green is confirmed.
@@ -601,10 +601,10 @@ local PICTURE_TYPES = { png = true, jpg = true, jpeg = true, bmp = true }
 
 local function pilotsOf(season)
   local pilots = {}
-  for _, folder in ipairs(namesIn(FOLDER .. season)) do
+  for _, folder in ipairs(namesIn(FOLDER .. "/" .. season)) do
     local color = tonumber(string.match(folder, "^%d+"))
     if COLORS[color or 0] then
-      for _, file in ipairs(namesIn(FOLDER .. season .. "/" .. folder)) do
+      for _, file in ipairs(namesIn(FOLDER .. "/" .. season .. "/" .. folder)) do
         local name, extension = string.match(file, "^(.+)%.(%a+)$")
         if name and PICTURE_TYPES[string.lower(extension)] then
           add(pilots, { name = name, color = color, picture = season .. "/" .. folder .. "/" .. file })
@@ -648,7 +648,7 @@ local function makeLedPage()
   local names = namesIn(FOLDER)
   for i = #names, 1, -1 do -- the newest season first
     local season = names[i]
-    if isFolder(FOLDER .. season) then
+    if isFolder(FOLDER .. "/" .. season) then
       add(ledPage, { w = 154, h = 43, text = season, action = function() openSeason(season) end })
     end
   end
@@ -750,7 +750,7 @@ local hasLoaded -- one picture per run() at most, because the SD card is slow
 local function pictureOf(file)
   if pictures[file] == nil and not hasLoaded then
     hasLoaded = true
-    local picture = Bitmap.open(FOLDER .. file)
+    local picture = Bitmap.open(FOLDER .. "/" .. file)
     pictures[file] = Bitmap.getSize(picture) > 0 and picture
   end
   return pictures[file]

@@ -189,16 +189,17 @@ class Radio(Screen):
 
     def _on_sd_card(self, path):
         """A folder is a dictionary or a list, a file is None."""
-        assert path.startswith(SD_FOLDER)
+        assert (path + "/").startswith(SD_FOLDER)
         place = self.sd_card
-        for name in filter(None, path.removeprefix(SD_FOLDER).split("/")):
+        for name in filter(None, (path + "/").removeprefix(SD_FOLDER).split("/")):
             if not isinstance(place, dict) or name not in place:
                 return None
             place = place[name]
         return place
 
     def _dir(self, path):
-        names = iter([*(self._on_sd_card(path) or ())])
+        """Like the FatFs of EdgeTX, which finds nothing when the path ends with a slash."""
+        names = iter([] if path.endswith("/") else [*(self._on_sd_card(path) or ())])
         return lambda *_: next(names, None)
 
     def _fstat(self, path):
@@ -524,7 +525,7 @@ def test_folders_of_the_sd_card(library):
     radio = Radio(Receiver(library), {})
     radio.wait(12)
     radio.tap("LEDs")
-    assert radio.message() == "No seasons in /SCRIPTS/RACEDECK/" and radio.selected() == "LEDs ON"
+    assert radio.message() == "No seasons in /SCRIPTS/RACEDECK" and radio.selected() == "LEDs ON"
 
 
 def test_folders_for_all_colors(library):
