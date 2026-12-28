@@ -67,6 +67,7 @@ void vtx_control_init(const vtx_setup_t *setup, uint32_t now_ms);
 /*
  * Asks for a change. It is refused while armed, so that nobody loses the picture in
  * flight. OK only means that it was accepted; watch the status for the outcome.
+ * Off stops the synthesizer, and the VTX keeps listening.
  */
 vtx_result_t vtx_control_request(const vtx_change_t *change, bool is_armed);
 

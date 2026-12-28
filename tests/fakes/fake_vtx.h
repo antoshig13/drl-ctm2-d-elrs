@@ -24,9 +24,11 @@ typedef struct
     bool is_transmitting; /* its transmit switches */
     unsigned tune_count;
     unsigned command_count;
-    unsigned transmitting_mhz; /* what goggles nearby receive. 0 only while the synthesizer is off */
+    unsigned transmitting_mhz; /* what goggles nearby receive. 0 only while the synthesizer is stopped */
     unsigned stored_synthesizer; /* register 6, waits for the next frequency */
     unsigned active_synthesizer;
+    unsigned stored_control; /* register 4, the same */
+    unsigned active_control;
 } fake_vtx_t;
 
 extern fake_vtx_t fake_vtx;

@@ -1,5 +1,5 @@
 /*
- * VTX control from the script on the radio (tools/edgetx/ctmvtx.lua).
+ * VTX control from the script on the radio (tools/edgetx/racedeck.lua).
  *
  * The frames have the private CRSF type, like firmware updates, because every ELRS
  * transmitter passes those on. Payload, numbers are little endian:
@@ -7,6 +7,7 @@
  *   GET     0x10
  *   SET     0x11, request number, what to change, frequency u16, power level, on
  *           what to change: 1 frequency, 2 power, 4 on or off, added up
+ *           on: 0 off, 1 on
  *   STATUS  0x90, number of the last request, its result, flags, frequency u16, power
  *           power: the level, plus 16 times the highest level that is allowed
  *           flags: 1 busy, 2 VTX answers, 4 VTX has confirmed all of this, 8 on,

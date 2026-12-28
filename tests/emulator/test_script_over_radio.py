@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from test_firmware import SECOND, Bench, EcConsole, Vtx, run, test_connects_after_restart, test_starts_and_binds
-from test_vtx_script import TRANSMITTER_STATUS_REQUEST, Radio, is_done, transmitter_status
+from test_race_deck import TRANSMITTER_STATUS_REQUEST, Radio, is_done, transmitter_status
 
 STANDARD_TELEMETRY_RATIO = 32  # "Std" at 100 Hz
 CONNECTION_TIMEOUT_US = 3 * SECOND
@@ -20,7 +20,7 @@ UPLINK_RESYNC_INDEX = 14
 
 
 class Link:
-    """What test_vtx_script.Radio expects from a receiver, but with the real way in between."""
+    """What test_race_deck.Radio expects from a receiver, but with the real way in between."""
 
     is_crossfire = True
 
@@ -90,8 +90,8 @@ def test_script_controls_the_vtx(bench):
     assert radio.headline() == "F4  5800 MHz  ON"
 
     for button, command, headline in (("P1", "wr_pwr_lvl_tbl 2 3900 6100 0", "F4  5800 MHz  P1  ON"),
-                                      ("OFF", "wr_synth 6 0x35000036", "F4  5800 MHz  P1  OFF"),
-                                      ("ON", "wr_synth 6 0x35000076", "F4  5800 MHz  P1  ON")):
+                                      ("VTX ON", "wr_synth 4 0x2A2801C4", "F4  5800 MHz  P1  OFF"),
+                                      ("VTX OFF", "wr_synth 4 0x2A280184", "F4  5800 MHz  P1  ON")):
         radio.wait(6)  # for the last message to go
         link.vtx.commands.clear()
         radio.tap(button)
@@ -106,17 +106,18 @@ def test_script_controls_the_vtx(bench):
 def test_script_reaches_the_ec(bench):
     link = Link(bench)
     radio = Radio(link)
-    radio.wait(10)
+    radio.wait(15)
     radio.tap("LEDs")
-    for button, line in (("Next color", "led advance"), ("Pilot ON", "set pilot_mode 1"),
-                         ("Pilot OFF", "set pilot_mode 0")):
+    for button, line in (("Halowalker", "led color 50"), ("Pilot mode ON", "set pilot_mode 1"),
+                         ("Pilot mode OFF", "set pilot_mode 0"), ("LEDs ON", "led color 67")):
         started_ms = link.now_ms
         radio.tap(button)
         assert radio.wait(30, is_done(radio)), radio.message()
-        assert link.ec.lines == [line], link.ec.lines
+        assert link.ec.lines[0] == line, link.ec.lines
         print(f"   {line} after {(link.now_ms - started_ms) / 1000:.1f} s")
         link.ec.lines.clear()
         radio.wait(6)
+        link.ec.lines.clear()  # a second line follows for the LEDs
 
 
 def test_script_without_telemetry(bench):

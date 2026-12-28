@@ -1,0 +1,399 @@
+-- TNS|DRL OTA Pit Stop|TNE
+-- Updates the firmware of the CTM receiver over the ELRS radio link. The drone on the screen
+-- flies its course through the gates as far as the update has come.
+--
+-- Copy this file and elrs-rx-mk22_ota.bin (renamed to ctm_rx.bin) to
+-- /SCRIPTS/TOOLS/ on the SD card, connect to the receiver, disarm, and start
+-- "DRL OTA Pit Stop" from the Tools page.
+
+local IMAGE_PATH = "/SCRIPTS/TOOLS/ctm_rx.bin"
+
+local FRAME_TYPE = 0x7E
+local RECEIVER = 0xEC
+local THIS_SCRIPT = 0xEF
+
+local BEGIN, DATA, FINISH, STATUS = 0x01, 0x02, 0x03, 0x80
+local RECEIVING, READY = 1, 2
+local INCOMPLETE = 6
+local ERRORS = {
+  [1] = "Disarm first",
+  [2] = "Wrong file size",
+  [3] = "Flash error",
+  [4] = "Damaged file or transfer",
+  [5] = "File is for another receiver",
+}
+
+local BLOCK_SIZE = 48
+local WINDOW = 4              -- blocks on their way at the same time
+local CHECKSUM_BYTES_PER_RUN = 384
+local REPEAT_AFTER = 200      -- in units of 10 ms, like getTime()
+local GIVE_UP_AFTER = 3000
+local ASSUME_RESTARTED_AFTER = 1000
+
+local file
+local imageSize = 0
+local crc = 0xFFFFFFFF
+local crcTable = {}
+
+local step                    -- function that does the current part of the work
+local message = ""
+local confirmedBlocks = 0
+local nextToSend = 0
+local lastRequestTime = 0
+local lastAnswerTime = 0
+local finishSince
+local isFinished = false
+local isDone = false           -- finished, and it worked
+
+-- ------------------------------------------------------------------- helpers
+
+local function stop(text)
+  message = text
+  isFinished = true
+  if file then
+    io.close(file)
+    file = nil
+  end
+end
+
+local function makeCrcTable()
+  for i = 0, 255 do
+    local value = i
+    for _ = 1, 8 do
+      if bit32.band(value, 1) == 1 then
+        value = bit32.bxor(bit32.rshift(value, 1), 0xEDB88320)
+      else
+        value = bit32.rshift(value, 1)
+      end
+    end
+    crcTable[i] = value
+  end
+end
+
+local function addToCrc(text)
+  for i = 1, #text do
+    local index = bit32.band(bit32.bxor(crc, string.byte(text, i)), 0xFF)
+    crc = bit32.bxor(bit32.rshift(crc, 8), crcTable[index])
+  end
+end
+
+local function appendNumber(bytes, value, count)
+  for _ = 1, count do
+    bytes[#bytes + 1] = bit32.band(value, 0xFF)
+    value = bit32.rshift(value, 8)
+  end
+end
+
+local function send(payload)
+  table.insert(payload, 1, THIS_SCRIPT)
+  table.insert(payload, 1, RECEIVER)
+  return crossfireTelemetryPush(FRAME_TYPE, payload)
+end
+
+local function blockCount()
+  return math.ceil(imageSize / BLOCK_SIZE)
+end
+
+local function sendRepeatedly(payload)
+  local now = getTime()
+  if now - lastRequestTime >= REPEAT_AFTER and send(payload) then
+    lastRequestTime = now
+  end
+end
+
+-- --------------------------------------------------------------------- steps
+
+local function finishUpdate()
+  message = "Checking"
+  finishSince = finishSince or getTime()
+  sendRepeatedly({ FINISH })
+  if getTime() - finishSince > ASSUME_RESTARTED_AFTER then
+    stop("No answer. Check the firmware version in the ELRS script")
+  end
+end
+
+local function sendBlocks()
+  local now = getTime()
+  message = string.format("Sending %d %%", math.floor(100 * confirmedBlocks / blockCount()))
+  if confirmedBlocks >= blockCount() then
+    lastRequestTime = 0
+    step = finishUpdate
+    return
+  end
+  if now - lastRequestTime >= REPEAT_AFTER and now - lastAnswerTime >= REPEAT_AFTER then
+    nextToSend = confirmedBlocks -- something got lost
+  end
+  if nextToSend < blockCount() and nextToSend < confirmedBlocks + WINDOW then
+    io.seek(file, nextToSend * BLOCK_SIZE)
+    local block = io.read(file, BLOCK_SIZE)
+    local payload = { DATA }
+    appendNumber(payload, nextToSend, 2)
+    for i = 1, #block do
+      payload[#payload + 1] = string.byte(block, i)
+    end
+    if send(payload) then
+      nextToSend = nextToSend + 1
+      lastRequestTime = now
+    end
+  end
+end
+
+local function begin()
+  message = "Asking the receiver"
+  local payload = { BEGIN }
+  appendNumber(payload, imageSize, 4)
+  appendNumber(payload, bit32.bnot(crc), 4)
+  sendRepeatedly(payload)
+end
+
+local function readFile()
+  message = "Reading the file"
+  local text = io.read(file, CHECKSUM_BYTES_PER_RUN)
+  addToCrc(text)
+  imageSize = imageSize + #text
+  if #text < CHECKSUM_BYTES_PER_RUN then
+    lastAnswerTime = getTime()
+    lastRequestTime = 0
+    step = begin
+  end
+end
+
+-- ------------------------------------------------------------------- answers
+
+local function handleStatus(state, block, errorCode)
+  lastAnswerTime = getTime()
+  if errorCode ~= 0 and errorCode ~= INCOMPLETE then
+    stop(ERRORS[errorCode] or ("Error " .. errorCode))
+  elseif state == READY then
+    isDone = true
+    stop("Done, the receiver restarts now")
+  elseif state == RECEIVING and (step == begin or step == sendBlocks or errorCode == INCOMPLETE) then
+    if step ~= sendBlocks then
+      nextToSend = block
+    elseif block == confirmedBlocks and nextToSend > block then
+      nextToSend = block -- the receiver reports a gap
+    end
+    confirmedBlocks = block
+    nextToSend = math.max(nextToSend, block)
+    finishSince = nil
+    step = sendBlocks
+  end
+end
+
+local function readAnswers()
+  local frameType, data = crossfireTelemetryPop()
+  while frameType do
+    if frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == STATUS and not isFinished then
+      handleStatus(data[4], data[5] + data[6] * 256, data[7])
+    end
+    frameType, data = crossfireTelemetryPop()
+  end
+end
+
+-- ---------------------------------------------------------------- the course
+
+-- Not more red than 0xD0, except in WHITE: see racedeck.lua. Small screens have no colors.
+local rgb = lcd.RGB or function() return 0 end
+local BACKGROUND = rgb(0x0A, 0x0A, 0x0C)
+local STRIPE = rgb(0x3A, 0x3B, 0x40)
+local RED = rgb(0xD0, 0x12, 0x2C)
+local DARK_RED = rgb(0x8C, 0x0A, 0x1C)
+local CARBON = rgb(0x2E, 0x30, 0x37)
+local CYAN = rgb(0x00, 0xC8, 0xFF)
+local MAGENTA = rgb(0xD0, 0x10, 0xE0)
+local GREEN = rgb(0x2E, 0xE0, 0x50)
+local YELLOW = rgb(0xD0, 0xB0, 0x10)
+
+-- Where the course goes, with a gate at most of the points: its number of corners, its size,
+-- and the two colors of its frame.
+local COURSE = {
+  { 24, 210 },
+  { 84, 196, corners = 4, size = 25, RED, WHITE },
+  { 158, 212 },
+  { 214, 168, corners = 5, size = 23, MAGENTA, MAGENTA },
+  { 158, 126 },
+  { 88, 134, corners = 4, size = 25, CYAN, WHITE },
+  { 42, 100 },
+  { 88, 62, corners = 5, size = 23, GREEN, GREEN },
+  { 168, 72 },
+  { 240, 62, corners = 4, size = 25, RED, YELLOW },
+  { 306, 100 },
+  { 300, 172, corners = 5, size = 23, YELLOW, YELLOW },
+  { 350, 212 },
+  { 404, 190 },
+  { 424, 132, corners = 6, size = 36, WHITE, BLACK }, -- the finish
+}
+local STEPS = 10 -- of the drone from one point to the next
+
+local track = {} -- x and y of every step
+
+-- A smooth curve through the points (Catmull-Rom).
+local function makeTrack()
+  local count = #COURSE
+  for i = 1, count - 1 do
+    local a, b = COURSE[math.max(i - 1, 1)], COURSE[i]
+    local c, d = COURSE[i + 1], COURSE[math.min(i + 2, count)]
+    for step = 0, STEPS - 1 do
+      local t = step / STEPS
+      local point = {}
+      for axis = 1, 2 do
+        point[axis] = b[axis] + t / 2 * (c[axis] - a[axis] + t * (2 * a[axis] - 5 * b[axis] + 4 * c[axis] - d[axis]
+                      + t * (3 * b[axis] - a[axis] - 3 * c[axis] + d[axis])))
+      end
+      track[#track + 1] = point
+    end
+  end
+  local finish = COURSE[count]
+  track[#track + 1] = { finish[1], finish[2] }
+end
+
+local function round(value)
+  return math.floor(value + 0.5)
+end
+
+-- Four corners, one after the other around the shape.
+local function drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, color)
+  x1, y1, x2, y2 = round(x1), round(y1), round(x2), round(y2)
+  x3, y3, x4, y4 = round(x3), round(y3), round(x4), round(y4)
+  lcd.drawFilledTriangle(x1, y1, x2, y2, x3, y3, color)
+  lcd.drawFilledTriangle(x1, y1, x3, y3, x4, y4, color)
+end
+
+-- One ring of a gate's frame, in pieces that take turns with the two colors.
+local function drawRing(gate, outer, inner, pieces, shift)
+  local x, y = gate[1], gate[2]
+  local turn = gate.corners == 4 and math.pi / 4 or gate.corners == 5 and -math.pi / 2 or 0
+  for corner = 0, gate.corners - 1 do
+    local from, to = turn + corner * 2 * math.pi / gate.corners, turn + (corner + 1) * 2 * math.pi / gate.corners
+    local x1, y1, x2, y2 = math.cos(from), math.sin(from), math.cos(to), math.sin(to)
+    for piece = 0, pieces - 1 do
+      local a, b = piece / pieces, (piece + 1) / pieces
+      local ax, ay = x1 + (x2 - x1) * a, y1 + (y2 - y1) * a
+      local bx, by = x1 + (x2 - x1) * b, y1 + (y2 - y1) * b
+      local color = gate[3 + (corner * pieces + piece + shift) % 2]
+      drawQuad(x + ax * outer, y + ay * outer, x + bx * outer, y + by * outer,
+               x + bx * inner, y + by * inner, x + ax * inner, y + ay * inner, color)
+    end
+  end
+end
+
+-- A gate lights up inside once the drone is through.
+local function drawGate(gate, isPassed)
+  local size = gate.size
+  if gate.corners == 6 then -- checkered
+    drawRing(gate, size, size - 6, 2, 0)
+    drawRing(gate, size - 6, size - 12, 2, 1)
+    size = size - 6
+  elseif gate.corners == 4 then
+    drawRing(gate, size, size - 7, 3, 0)
+  else
+    drawRing(gate, size, size - 7, 1, 0)
+  end
+  if isPassed then
+    local light = gate.corners == 6 and GREEN or WHITE
+    local lit = { gate[1], gate[2], light, light, corners = gate.corners }
+    drawRing(lit, size - 7, size - 10, 1, 0)
+  end
+end
+
+-- The drone from above, turned to where it flies.
+local function drawDrone(x, y, heading)
+  local LED = isDone and GREEN or CYAN
+  for arm = 0, 3 do
+    local angle = heading + math.pi / 4 + arm * math.pi / 2
+    local right, down = math.cos(angle), math.sin(angle)
+    drawQuad(x - down * 2, y + right * 2, x + right * 13 - down * 2, y + down * 13 + right * 2,
+             x + right * 13 + down * 2, y + down * 13 - right * 2, x + down * 2, y - right * 2, LED)
+    lcd.drawCircle(round(x + right * 14), round(y + down * 14), 6, WHITE)
+  end
+  local right, down = math.cos(heading), math.sin(heading)
+  drawQuad(x + right * 10 - down * 4, y + down * 10 + right * 4,
+           x + right * 10 + down * 4, y + down * 10 - right * 4,
+           x - right * 9 + down * 4, y - down * 9 - right * 4,
+           x - right * 9 - down * 4, y - down * 9 + right * 4, WHITE)
+  lcd.drawFilledCircle(round(x + right * 9), round(y + down * 9), 2, RED)
+end
+
+local function drawCourse()
+  local progress = isDone and 1 or imageSize > 0 and step ~= readFile and confirmedBlocks / blockCount() or 0
+  local position = 1 + progress * (#track - 1)
+  local index = math.min(math.floor(position), #track - 1)
+  local here, ahead = track[index], track[index + 1]
+  local part = position - index
+  local x, y = here[1] + (ahead[1] - here[1]) * part, here[2] + (ahead[2] - here[2]) * part
+  local heading = math.atan2(ahead[2] - here[2], ahead[1] - here[1])
+
+  for i = 1, #track, 3 do
+    lcd.drawFilledRectangle(round(track[i][1]) - 1, round(track[i][2]) - 1, 3, 3, i < position and CYAN or STRIPE)
+  end
+  for i = 1, #COURSE do
+    if COURSE[i].corners then
+      drawGate(COURSE[i], position > (i - 1) * STEPS + 1)
+    end
+  end
+  if isDone then
+    drawGate(COURSE[#COURSE], true)
+  end
+  drawDrone(x, y, heading)
+end
+
+local function drawOnBigScreen()
+  lcd.clear(BACKGROUND)
+  lcd.drawFilledRectangle(272, 0, LCD_W - 272, 32, DARK_RED)
+  lcd.drawFilledTriangle(272, 0, 272, 31, 258, 31, DARK_RED)
+  lcd.drawFilledTriangle(256, 0, 271, 0, 257, 31, STRIPE)
+  lcd.drawFilledTriangle(256, 0, 257, 31, 242, 31, STRIPE)
+  lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
+  lcd.drawText(32, 6, "DRL OTA Pit Stop", BOLD + WHITE)
+  lcd.drawText(LCD_W - 8, 6, "RX firmware updater", RIGHT + WHITE)
+  drawCourse()
+  lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
+  lcd.drawText(30, 244, message, WHITE)
+  lcd.drawText(LCD_W - 8, 244, isFinished and "Press RTN" or "Keep the power on", RIGHT + WHITE)
+end
+
+local function drawOnSmallScreen()
+  lcd.clear()
+  lcd.drawText(2, 2, "RX firmware updater", 0)
+  lcd.drawText(2, 24, message, 0)
+  lcd.drawText(2, 46, isFinished and "Press EXIT" or "Keep the power on", 0)
+end
+
+-- ------------------------------------------------------------------- EdgeTX
+
+local function init()
+  makeCrcTable()
+  makeTrack()
+  file = io.open(IMAGE_PATH, "r")
+  if file then
+    step = readFile
+  else
+    stop("Missing " .. IMAGE_PATH)
+  end
+end
+
+local function run(event)
+  if not isFinished then
+    readAnswers()
+  end
+  if not isFinished then
+    step()
+  end
+  if not isFinished and step ~= readFile and getTime() - lastAnswerTime > GIVE_UP_AFTER then
+    stop("No answer from the receiver")
+  end
+  if LCD_W == 480 and LCD_H == 272 then
+    drawOnBigScreen()
+  else
+    drawOnSmallScreen()
+  end
+  if event == EVT_VIRTUAL_EXIT then
+    if not isFinished then
+      stop("")
+    end
+    return 1
+  end
+  return 0
+end
+
+return { init = init, run = run }

@@ -118,7 +118,7 @@ $(BUILD)/libvtx.so: $(VTX_FAKES) $(VTX_SOURCES) $(EC_SOURCES)
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -O1 -Wall -Wextra -I$(ROOT) -I$(ROOT)/source -I. -shared -fPIC $^ -o $@
 
-vtx-script: $(BUILD)/libvtx.so
-	python3 test_vtx_script.py $(BUILD)/libvtx.so
+race-deck: $(BUILD)/libvtx.so
+	python3 test_race_deck.py $(BUILD)/libvtx.so
 
-.PHONY: vtx-script
+.PHONY: race-deck

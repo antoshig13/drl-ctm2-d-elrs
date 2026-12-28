@@ -19,6 +19,7 @@
 #include "drivers/watchdog.h"
 #include "ec/ec_link.h"
 #include "ec/ec_remote.h"
+#include "ec/ec_settings.h"
 #include "fc/fc_port.h"
 #include "link/receiver_link.h"
 #include "status_leds.h"
@@ -432,12 +433,11 @@ static void run_vtx(uint32_t now_ms)
     vtx_remote_poll(is_armed, crsf_router_send_to_transmitter);
     console_commands_poll(is_armed, now_ms);
 
-    /* Not whether it is on: a drone that starts without a picture for no visible reason helps nobody. */
-    if (vtx_control_take_confirmed_change(&setup) && (setup.frequency_mhz != app.settings.vtx_frequency_mhz ||
-                                                      setup.power_level != app.settings.vtx_power_level))
+    if (vtx_control_take_confirmed_change(&setup))
     {
         app.settings.vtx_frequency_mhz = setup.frequency_mhz;
         app.settings.vtx_power_level = setup.power_level;
+        app.settings.is_vtx_off = !setup.is_on;
         app.must_save_settings = true;
     }
 }
@@ -459,6 +459,18 @@ static void forward_battery_voltage(const ec_telemetry_t *telemetry, uint32_t no
     }
 }
 
+static void remember_leds(void)
+{
+    const led_state_t leds = ec_settings_leds();
+
+    if (leds.color != app.settings.led_color || leds.is_off != (app.settings.is_led_off != 0U))
+    {
+        app.settings.led_color = leds.color;
+        app.settings.is_led_off = leds.is_off;
+        app.must_save_settings = true;
+    }
+}
+
 static void run_ec_link(uint32_t now_ms)
 {
     const link_status_t status = receiver_link_status();
@@ -472,6 +484,8 @@ static void run_ec_link(uint32_t now_ms)
     ec_telemetry_t telemetry;
 
     ec_link_poll(&input, now_ms);
+    ec_settings_poll(is_armed_or_was(), now_ms);
+    remember_leds();
     ec_remote_poll(crsf_router_send_to_transmitter);
     if (ec_link_take_telemetry(&telemetry))
     {
@@ -559,17 +573,20 @@ static void start_link(bool is_binding_wanted)
     }
 }
 
-static void start_vtx(void)
+static void start_vtx_and_leds(void)
 {
     const vtx_setup_t setup = {
         .frequency_mhz = app.settings.vtx_frequency_mhz,
         .power_level = app.settings.vtx_power_level,
-        .is_on = true,
+        .is_on = app.settings.is_vtx_off == 0U,
     };
+
+    const led_state_t leds = {.color = app.settings.led_color, .is_off = app.settings.is_led_off != 0U};
 
     app.vtx_switch_value = RC_VALUE_UNSET;
     vtx_switch_init();
     vtx_remote_init();
+    ec_settings_init(&leds);
     ec_remote_init();
     vtx_control_init(&setup, time_ms());
 }
@@ -600,7 +617,7 @@ void receiver_app_init(void)
     crsf_router_init(&ROUTER_OUTPUTS);
     firmware_update_init();
     open_flight_controller_ports();
-    start_vtx();
+    start_vtx_and_leds();
     start_link(is_binding_wanted);
     diagnostics_init(app.has_crystal, app.has_radio);
     watchdog_start(WATCHDOG_TIMEOUT_MS);

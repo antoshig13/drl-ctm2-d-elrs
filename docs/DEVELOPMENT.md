@@ -10,8 +10,8 @@ The official ELRS code only runs on ESP chips, so this is a rewrite for this chi
 the ExpressLRS source code. It is not an official ExpressLRS release.
 
 **Status:** works on a real board with an ELRS 4.x transmitter at 100 Hz, sending SBUS to the
-flight controller. The other rates, CRSF and updates over the air have only been tested on an
-emulated chip with a simulated transmitter. Test on the bench, without propellers, first.
+flight controller. An update over the air from an EdgeTX radio also works on the real board, in 6.5 minutes.
+The other rates and CRSF have only been tested on an emulated chip with a simulated transmitter. Test on the bench, without propellers, first.
 
 ## Which packet rates work
 
@@ -58,21 +58,24 @@ that is locked, do a mass erase first (`pyocd erase --chip --target k22f`).
 `firmware/` holds the current version. After a change, raise the
 number in `config/firmware_version.h`, build, and run `python tools/release.py Debug`
 (or `Release`, or nothing after `make`) to add your build,
-and delete the old file.
+delete the old file, and rename the one that ends in `over-the-air-only.bin` to `ctm_rx.bin`.
 
 | Version | What changed |
 |---|---|
-| 1.2.0 | Channel changes work on the real board. [Known problems](../README.md#what-you-need) with VTX off, LED speed and brightness. Adds the LEDs and the pilot mode from the radio's script and the debug console, through the EC. |
+| 1.4.0 | Only DRL's built-in LED colors, because custom ones could take too much power. The VTX stays off after a power cycle. One on/off button each for the VTX and the LEDs, and the pilots are on the LED page. |
+| 1.3.2 | Only takes LED numbers that the LED controller knows, and never one that keeps the LEDs dark. |
+| 1.3.1 | The pilots, LEDs off and the brightness send only the custom color. 1.3.0 used slot 1, which the LED controller refuses. |
+| 1.3.0 | VTX off stops the synthesizer, which works on the real drone, and a second OFF cuts the power of the VTX. Pilots with their LED colors, by season, and LEDs off. |
 
 Only the current version is kept here. Older ones are in the git history.
 
-Never flash a file named `_ota.bin` or `over-the-air-only.bin` over SWD. It is only for updates over the air and
+Never flash a file named `_ota.bin`, `over-the-air-only.bin` or `ctm_rx.bin` over SWD. It is only for updates over the air and
 does not start from address 0.
 
 If pyOCD says *No cores were discovered*, *secure state* or *mass erase failed*, the chip
 probably keeps resetting. This erases everything, the binding included, and flashes again:
 
-    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.2.0.hex
+    pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.4.0.hex
 
 It needs the probe's reset wire on nRESET. Without one, connect nRESET to GND by hand and
 remove that wire when the script says so.
@@ -137,16 +140,16 @@ flash has to be over SWD.
 
 **With an EdgeTX radio**
 
-1. Copy `tools/edgetx/ctmupd.lua` and your `elrs-rx-mk22_ota.bin`, renamed to
+1. Copy `tools/edgetx/pitstop.lua` and your `elrs-rx-mk22_ota.bin`, renamed to
    `ctm_rx.bin`, to `/SCRIPTS/TOOLS/` on the SD card.
 2. Connect to the receiver, disarm, keep both close together.
-3. Start *CTM RX update* from the Tools page.
+3. Start *DRL OTA Pit Stop* from the Tools page.
 
 **With a computer,** if the USB port of your transmitter module accepts CRSF:
 
     python tools/usb_update.py COM5 elrs-rx-mk22_ota.bin
 
-An update takes about 3 minutes at 100 Hz and 6 minutes at 50 Hz. The receiver stores
+An update takes about 6 minutes at 100 Hz with *Telem Ratio* at 1:2, and longer with a slower ratio or rate. The receiver stores
 the new firmware next to the running one, checks it, restarts and installs it. If the
 power fails during the installation, it starts again at the next power-on. There is no
 way back from a firmware that installs correctly but does not work; flash over SWD in
@@ -177,7 +180,7 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
     make test                                  # needs only gcc
     make -C tests ELRS=<ExpressLRS clone>      # compares with the original code
     make -C tests uploaders                    # needs: pip install lupa
-    make -C tests vtx-script                   # needs: pip install lupa
+    make -C tests race-deck                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 
 ## Licence

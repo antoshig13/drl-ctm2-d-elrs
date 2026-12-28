@@ -64,7 +64,7 @@ typedef struct
     bool is_answering;
     uint8_t silent_monitors;
     bool is_confirmed;
-    vtx_pins_t pins;
+    vtx_facts_t facts;
     uint16_t own_frequency_mhz;   /* of the channel that its pins select, once it was read */
     uint16_t tuned_frequency_mhz; /* the last one that it took from here since it started */
     vtx_result_t result;
@@ -211,7 +211,7 @@ static void finish_job(vtx_result_t result, uint32_t now_ms)
 static void send_step(uint32_t now_ms)
 {
     const vtx_setup_t setup = setup_to_send();
-    const vtx_command_t command = vtx_dialogue_command(vtx.step, &setup, vtx.pins.channel);
+    const vtx_command_t command = vtx_dialogue_command(vtx.step, &setup, &vtx.facts);
 
     (void)uart_port_write(UART_PORT_2, (const uint8_t *)command.text, command.length);
     vtx.is_waiting = true;
@@ -295,7 +295,7 @@ static void handle_restart(uint32_t now_ms)
     vtx.next_job_ms = vtx.ready_ms;
     vtx.is_answering = true;
     vtx.silent_monitors = 0;
-    vtx.pins.is_transmitting = true; /* it always starts like this */
+    vtx.facts.pins.is_transmitting = true; /* it always starts like this */
     vtx.tuned_frequency_mhz = VTX_FREQUENCY_UNKNOWN;
     vtx.is_confirmed = false;
     vtx.restore = has_anything_to_restore() ? RESTORE_NOW : RESTORE_NOTHING;
@@ -308,7 +308,9 @@ static bool read_state(void)
     switch (vtx.step)
     {
     case VTX_STEP_READ_PINS:
-        return vtx_dialogue_read_pins(vtx.line, &vtx.pins);
+        return vtx_dialogue_read_pins(vtx.line, &vtx.facts.pins);
+    case VTX_STEP_LEARN_SYNTHESIZER:
+        return vtx_dialogue_read_synthesizer(vtx.line, &vtx.facts.synthesizer_control);
     case VTX_STEP_READ_CHANNEL:
         return vtx_dialogue_read_channel(vtx.line, &vtx.own_frequency_mhz);
     default:
@@ -331,7 +333,7 @@ static void handle_line(uint32_t now_ms)
     const bool is_state = read_state();
     const vtx_answer_t answer = vtx.job == JOB_MONITOR && is_state
                                     ? VTX_ANSWER_GOOD
-                                    : vtx_dialogue_judge(vtx.step, &vtx.setup, vtx.line);
+                                    : vtx_dialogue_judge(vtx.step, &vtx.setup, &vtx.facts, vtx.line);
     if (answer != VTX_ANSWER_NONE)
     {
         handle_answer(answer, now_ms);
@@ -474,7 +476,7 @@ vtx_status_t vtx_control_status(void)
         .is_busy = vtx.has_queued || vtx.job == JOB_CHANGE || vtx.job == JOB_RESTORE,
         .is_answering = vtx.is_answering,
         .is_confirmed = vtx.is_confirmed,
-        .is_transmitting = vtx.pins.is_transmitting,
+        .is_transmitting = vtx.facts.pins.is_transmitting,
         .setup = vtx.wanted,
         .frequency_mhz = vtx.tuned_frequency_mhz != VTX_FREQUENCY_UNKNOWN ? vtx.tuned_frequency_mhz
                                                                           : vtx.own_frequency_mhz,

@@ -9,6 +9,12 @@
 #define SYNTHESIZER_ON "0x35000076"
 #define SYNTHESIZER_OFF "0x35000036"
 
+/* Register 4 differs between boards. Its lowest digit is its own number, bit 6 stops the synthesizer. */
+#define CONTROL_REGISTER 4U
+#define CONTROL_REGISTER_MASK 0xFU
+#define CONTROL_STOP 0x40U
+#define REGISTER_DIGITS 8U
+
 /* ------------------------------------------------------------------- steps */
 
 /* A new frequency is set before the output is switched on, so nothing goes out on the old one. */
@@ -51,6 +57,18 @@ static void append(vtx_command_t *command, const char *text)
     }
 }
 
+static void append_register(vtx_command_t *command, uint32_t value)
+{
+    char text[] = "0x00000000";
+
+    for (unsigned i = 0; i < REGISTER_DIGITS; i++)
+    {
+        text[2U + REGISTER_DIGITS - 1U - i] = "0123456789ABCDEF"[value & 0xFU];
+        value >>= 4;
+    }
+    append(command, text);
+}
+
 static void append_number(vtx_command_t *command, uint32_t number)
 {
     char digits[11];
@@ -71,6 +89,15 @@ static const char *synthesizer_output(const vtx_setup_t *setup)
 }
 
 /*
+ * With only the output and the switches off, a screen nearby still shows the picture. Stopping
+ * the synthesizer leaves nothing that could be received.
+ */
+static uint32_t synthesizer_control(const vtx_setup_t *setup, const vtx_facts_t *facts)
+{
+    return setup->is_on ? facts->synthesizer_control & ~CONTROL_STOP : facts->synthesizer_control | CONTROL_STOP;
+}
+
+/*
  * The VTX sets its transmit switches by itself, but only while its unit type is "vTX".
  * So the type is what keeps them off.
  */
@@ -84,7 +111,7 @@ static char power_code(const vtx_setup_t *setup)
     return (char)('0' + setup->power_level - 1U);
 }
 
-vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, uint8_t channel)
+vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, const vtx_facts_t *facts)
 {
     vtx_command_t command = {.length = 0};
 
@@ -97,6 +124,14 @@ vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, ui
         break;
     case VTX_STEP_READ_POWER:
         append(&command, "rd_pwr_lvl_tbl 2");
+        break;
+    case VTX_STEP_LEARN_SYNTHESIZER:
+    case VTX_STEP_READ_SYNTHESIZER:
+        append(&command, "rd_synth 4");
+        break;
+    case VTX_STEP_SET_SYNTHESIZER: /* like register 6, it applies with the next set_freq */
+        append(&command, "wr_synth 4 ");
+        append_register(&command, synthesizer_control(setup, facts));
         break;
     case VTX_STEP_SET_OUTPUT:
         append(&command, "wr_synth 6 ");
@@ -124,7 +159,7 @@ vtx_command_t vtx_dialogue_command(vtx_step_t step, const vtx_setup_t *setup, ui
         break;
     case VTX_STEP_READ_CHANNEL:
         append(&command, "rd_freq ");
-        append_number(&command, channel);
+        append_number(&command, facts->pins.channel);
         break;
     default:
         append(&command, "rd_gpio");
@@ -197,6 +232,17 @@ static vtx_answer_t judge_power(const vtx_setup_t *setup, const char *line)
     return line[length - 1U] == power_code(setup) ? VTX_ANSWER_GOOD : VTX_ANSWER_BAD;
 }
 
+static vtx_answer_t judge_synthesizer(const vtx_setup_t *setup, const vtx_facts_t *facts, const char *line)
+{
+    uint32_t control;
+
+    if (!vtx_dialogue_read_synthesizer(line, &control))
+    {
+        return VTX_ANSWER_NONE;
+    }
+    return control == synthesizer_control(setup, facts) ? VTX_ANSWER_GOOD : VTX_ANSWER_BAD;
+}
+
 static vtx_answer_t judge_output(const vtx_setup_t *setup, const char *line)
 {
     if (is_text(line, synthesizer_output(setup)))
@@ -253,12 +299,18 @@ static vtx_answer_t judge_acknowledgement(const char *line)
     return is_text(line, "NAK") ? VTX_ANSWER_BAD : VTX_ANSWER_NONE;
 }
 
-vtx_answer_t vtx_dialogue_judge(vtx_step_t step, const vtx_setup_t *setup, const char *line)
+vtx_answer_t vtx_dialogue_judge(vtx_step_t step, const vtx_setup_t *setup, const vtx_facts_t *facts, const char *line)
 {
+    uint32_t control;
+
     switch (step)
     {
     case VTX_STEP_READ_POWER:
         return judge_power(setup, line);
+    case VTX_STEP_LEARN_SYNTHESIZER:
+        return vtx_dialogue_read_synthesizer(line, &control) ? VTX_ANSWER_GOOD : VTX_ANSWER_NONE;
+    case VTX_STEP_READ_SYNTHESIZER:
+        return judge_synthesizer(setup, facts, line);
     case VTX_STEP_READ_OUTPUT:
         return judge_output(setup, line);
     case VTX_STEP_READ_TYPE:
@@ -284,6 +336,20 @@ bool vtx_dialogue_read_pins(const char *line, vtx_pins_t *pins)
     }
     pins->is_transmitting = (value & TRANSMIT_SWITCHES) != 0U;
     pins->channel = (uint8_t)(value & CHANNEL_PINS);
+    return true;
+}
+
+/* "0x2A280184" */
+bool vtx_dialogue_read_synthesizer(const char *line, uint32_t *control)
+{
+    uint32_t value;
+
+    if (strlen(line) != 2U + REGISTER_DIGITS || !parse_hex(line, &value) ||
+        (value & CONTROL_REGISTER_MASK) != CONTROL_REGISTER)
+    {
+        return false;
+    }
+    *control = value;
     return true;
 }
 

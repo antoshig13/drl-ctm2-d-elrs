@@ -144,10 +144,8 @@ static void print_help(void)
                   "vtx 5800         choose a frequency in MHz\r\n"
                   "vtx power 3      1 is the lowest\r\n"
                   "vtx on, vtx off\r\n"
-                  "led next         next color\r\n"
-                  "led color 3\r\n"
-                  "led brightness 50\r\n"
-                  "led pattern 3 2 50 30    color, pattern, brightness, frames per second\r\n"
+                  "led color 3      3 to 74\r\n"
+                  "led on, led off\r\n"
                   "pilot on, pilot off      restarts the EC\r\n"
                   "ec               values from the EC\r\n");
 }
@@ -228,50 +226,48 @@ static void run_vtx_command(char *const words[MAX_WORDS], unsigned count, bool i
     }
 }
 
-static bool parse_bytes(char *const *words, unsigned count, uint8_t *bytes)
+static bool parse_on_off(const char *word, uint8_t *value)
+{
+    *value = strcmp(word, "on") == 0;
+    return *value != 0U || strcmp(word, "off") == 0;
+}
+
+static bool parse_byte(const char *word, uint8_t *value)
 {
     uint32_t number;
 
-    for (unsigned i = 0; i < count; i++)
+    if (!parse_number(word, &number) || number > UINT8_MAX)
     {
-        if (!parse_number(words[i], &number) || number > UINT8_MAX)
-        {
-            return false;
-        }
-        bytes[i] = (uint8_t)number;
+        return false;
     }
+    *value = (uint8_t)number;
     return true;
 }
 
 /* False when the line is not a command. */
-static bool parse_led_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting,
-                              uint8_t values[EC_SETTING_MAX_VALUES])
+static bool parse_ec_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting, uint8_t *value)
 {
-    if (count == 2U && strcmp(words[1], "next") == 0)
+    if (count == 2U && strcmp(words[0], "pilot") == 0)
     {
-        *setting = EC_SETTING_NEXT_COLOR;
-        return true;
+        *setting = EC_SETTING_PILOT_MODE;
+        return parse_on_off(words[1], value);
     }
-    if (count == 3U && (strcmp(words[1], "color") == 0 || strcmp(words[1], "brightness") == 0))
+    if (count == 2U && strcmp(words[0], "led") == 0)
     {
-        *setting = strcmp(words[1], "color") == 0 ? EC_SETTING_COLOR : EC_SETTING_BRIGHTNESS;
-        return parse_bytes(&words[2], 1, values);
+        *setting = EC_SETTING_LEDS_ON;
+        return parse_on_off(words[1], value);
     }
-    *setting = EC_SETTING_PATTERN;
-    return count == 6U && strcmp(words[1], "pattern") == 0 && parse_bytes(&words[2], 4, values);
+    if (count == 3U && strcmp(words[0], "led") == 0 && strcmp(words[1], "color") == 0)
+    {
+        *setting = EC_SETTING_COLOR;
+        return parse_byte(words[2], value);
+    }
+    return false;
 }
 
-static bool parse_pilot_command(char *const words[MAX_WORDS], unsigned count, ec_setting_t *setting,
-                                uint8_t values[EC_SETTING_MAX_VALUES])
+static void change_ec_setting(ec_setting_t setting, uint8_t value, bool is_armed, uint32_t now_ms)
 {
-    *setting = EC_SETTING_PILOT_MODE;
-    values[0] = count == 2U && strcmp(words[1], "on") == 0;
-    return values[0] != 0U || (count == 2U && strcmp(words[1], "off") == 0);
-}
-
-static void change_ec_setting(ec_setting_t setting, const uint8_t *values, bool is_armed, uint32_t now_ms)
-{
-    const ec_result_t result = ec_settings_request(setting, values, is_armed, now_ms);
+    const ec_result_t result = ec_settings_request(setting, value, is_armed, now_ms);
 
     console_print(result == EC_RESULT_OK ? "working" : ec_result_text(result));
     console_print("\r\n");
@@ -307,7 +303,7 @@ static void run_line(char *line, bool is_armed, uint32_t now_ms)
     char *words[MAX_WORDS] = {NULL};
     const unsigned count = split_words(line, words);
     ec_setting_t setting;
-    uint8_t values[EC_SETTING_MAX_VALUES] = {0};
+    uint8_t value;
 
     if (count == 0U)
     {
@@ -321,10 +317,9 @@ static void run_line(char *line, bool is_armed, uint32_t now_ms)
     {
         print_ec_status(now_ms);
     }
-    else if ((strcmp(words[0], "led") == 0 && parse_led_command(words, count, &setting, values)) ||
-             (strcmp(words[0], "pilot") == 0 && parse_pilot_command(words, count, &setting, values)))
+    else if (parse_ec_command(words, count, &setting, &value))
     {
-        change_ec_setting(setting, values, is_armed, now_ms);
+        change_ec_setting(setting, value, is_armed, now_ms);
     }
     else
     {

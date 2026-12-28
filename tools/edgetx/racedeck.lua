@@ -1,0 +1,1010 @@
+-- TNS|DRL Race Deck|TNE
+-- The remote control of a DRL Racer4 with the CTM receiver (firmware 1.4.0 or newer), over the
+-- ELRS radio link: the channel, the power and the output of its VTX, and the colors of its
+-- LEDs. When it opens, it asks for the VTX's current frequency.
+--
+-- The LED page gives the LEDs the color of a pilot or any other built-in color, and has the
+-- pilot mode. All of it goes through the drone's EC, which cannot tell what is set now, so the
+-- receiver remembers the LEDs.
+--
+-- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and pictures of the pilots, if you have
+-- them, to /SCRIPTS/RACEDECK/<season>/. Start "DRL Race Deck" from the Tools page. For radios with a
+-- color screen of 480 x 272, EdgeTX 2.6 or newer.
+--
+-- Wheel: move   ENTER: choose   PAGE: next row, or from the pilots to the buttons   RTN: back.
+-- Touch works too.
+
+-- ---------------------------------------------------------------- what to edit
+
+-- The same table as config/vtx_channels.h of the receiver.
+local BANDS = {
+  { "A", 5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725 },
+  { "B", 5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866 },
+  { "E", 5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945 },
+  { "F", 5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880 },
+  { "R", 5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917 },
+}
+
+-- The same limits as in config/user_config.h. The receiver checks them again.
+local MIN_MHZ, MAX_MHZ = 5645, 5945
+
+-- The pilots of every season, each with the number of a color from COLORS below. The picture
+-- of a pilot is the name in small letters, such as /SCRIPTS/RACEDECK/2025/amari.png, with
+-- 176 x 189 pixels. A pilot without one gets a card in the colors.
+local SEASONS = {
+  { name = "2025",
+    { "Halowalker", color = 50 },
+    { "MrChaus", color = 34 },
+    { "Killian", color = 35 },
+    { "Amari", color = 6 },
+    { "Headsup", color = 20 },
+    { "AlexFPV", color = 57 },
+    { "MCKFPV", color = 10 },
+    { "Noical", color = 56 },
+    { "Propsicle", color = 7 },
+    { "Pawelos", color = 41 },
+    { "ChrisM", color = 3 },
+    { "Leviathann", color = 33 },
+  },
+}
+local PICTURES = "/SCRIPTS/RACEDECK/"
+
+-- The look: carbon black and red, split by a steep diagonal. Red only decorates. White frames
+-- the selected button, yellow is on its way, green is confirmed.
+--
+-- On a TX16S with EdgeTX 2.6, filled rectangles in a color with a red of 239 or more from
+-- lcd.RGB() stayed invisible. Those with the constant WHITE, and with less red, were fine. So
+-- no color here has more red than 0xD0, except WHITE.
+local MAX_RED = 0xD0
+local function rgb(red, green, blue)
+  if red == 255 and green == 255 and blue == 255 then
+    return WHITE
+  end
+  return lcd.RGB(math.min(red, MAX_RED), green, blue)
+end
+
+local BACKGROUND = rgb(0x0A, 0x0A, 0x0C)
+local STRIPE = rgb(0x3A, 0x3B, 0x40)
+local RED = rgb(0xD0, 0x12, 0x2C)
+local DARK_RED = rgb(0x8C, 0x0A, 0x1C)
+local BUTTON = rgb(0x2E, 0x30, 0x37)
+local WANTED = rgb(0xD0, 0xAC, 0x10)
+local CONFIRMED_COLOR = rgb(0x2E, 0xCC, 0x71)
+local LED_OFF = rgb(0x1C, 0x1D, 0x22)
+
+-- What the LED controller does with the two colors of an entry.
+local SOLID = 1    -- the arms have the first, the body the second
+local BLINK = 2    -- the same, and the body blinks
+local SWAP = 4     -- the same, and they swap all the time
+local CROSS = 5    -- two arms have the first, the other two the second, and they swap
+local HALVES = 6   -- one half of each arm has the first, the other the second, and they swap
+local DISCO = 7    -- the arms flash, the body sparkles
+local SPARKLE = 10 -- everything sparkles
+
+-- The colors that DRL has built into the LED controller, with its red, green and blue, and the
+-- pattern. The LED controller also has a brightness for each. Nothing here can be changed.
+local COLORS = {
+  [3] = { "Red", { 255, 0, 0 }, { 255, 0, 0 }, SOLID },
+  [4] = { "Red, White Blinking", { 255, 0, 0 }, { 255, 255, 255 }, BLINK },
+  [5] = { "Red Half-Arm", { 255, 0, 0 }, { 18, 0, 0 }, HALVES },
+  [6] = { "White", { 255, 255, 255 }, { 255, 255, 255 }, SOLID },
+  [7] = { "White Half-Arm", { 255, 255, 255 }, { 0, 0, 0 }, HALVES },
+  [8] = { "Maroon", { 73, 1, 3 }, { 73, 1, 3 }, SOLID },
+  [9] = { "Maroon, White Blinking", { 73, 1, 3 }, { 255, 255, 255 }, BLINK },
+  [10] = { "Violet", { 129, 10, 255 }, { 129, 10, 255 }, SOLID },
+  [11] = { "Violet, White Blinking", { 129, 10, 255 }, { 255, 255, 255 }, BLINK },
+  [12] = { "Purple", { 255, 0, 255 }, { 255, 0, 255 }, SOLID },
+  [13] = { "Purple, White Blinking", { 255, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [14] = { "Purple", { 64, 0, 255 }, { 64, 0, 255 }, SOLID },
+  [15] = { "Purple, White Blinking", { 64, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [16] = { "Purple Half-Arm", { 255, 0, 255 }, { 4, 0, 8 }, HALVES },
+  [17] = { "Violet, Purple Blinking", { 129, 10, 255 }, { 255, 0, 255 }, BLINK },
+  [18] = { "Dark Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
+  [19] = { "Dark Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [20] = { "Blue", { 0, 51, 255 }, { 0, 51, 255 }, SOLID },
+  [21] = { "Blue, White Blinking", { 0, 51, 255 }, { 255, 255, 255 }, BLINK },
+  [22] = { "Blue", { 0, 0, 255 }, { 0, 0, 255 }, SOLID },
+  [23] = { "Blue, White Blinking", { 0, 0, 255 }, { 255, 255, 255 }, BLINK },
+  [24] = { "Blue Half-Arm", { 0, 0, 255 }, { 0, 0, 13 }, HALVES },
+  [25] = { "Light Blue", { 0, 220, 241 }, { 0, 220, 241 }, SOLID },
+  [26] = { "Light Blue, White Blinking", { 0, 220, 241 }, { 255, 255, 255 }, BLINK },
+  [27] = { "Teal", { 0, 255, 96 }, { 0, 255, 96 }, SOLID },
+  [28] = { "Teal, White Blinking", { 0, 255, 96 }, { 255, 255, 255 }, BLINK },
+  [29] = { "Green", { 0, 255, 0 }, { 0, 255, 0 }, SOLID },
+  [30] = { "Green, White Blinking", { 0, 255, 0 }, { 255, 255, 255 }, BLINK },
+  [31] = { "Green, White Blinking", { 51, 255, 0 }, { 255, 255, 255 }, BLINK },
+  [32] = { "Green Half-Arm", { 51, 255, 0 }, { 7, 24, 0 }, HALVES },
+  [33] = { "Lime Green", { 51, 255, 0 }, { 51, 255, 0 }, SOLID },
+  [34] = { "Lime Green/White Half-Arm", { 51, 255, 0 }, { 255, 255, 255 }, HALVES },
+  [35] = { "Yellow", { 255, 129, 0 }, { 255, 129, 0 }, SOLID },
+  [36] = { "Yellow, White Blinking", { 255, 129, 0 }, { 255, 255, 255 }, BLINK },
+  [37] = { "Yellow Half-Arm", { 255, 129, 0 }, { 9, 8, 0 }, HALVES },
+  [38] = { "Amber", { 255, 48, 0 }, { 255, 48, 0 }, SOLID },
+  [39] = { "Amber, White Blinking", { 255, 48, 0 }, { 255, 255, 255 }, BLINK },
+  [40] = { "Amber Half-Arm", { 255, 48, 0 }, { 9, 1, 0 }, HALVES },
+  [41] = { "Orange", { 255, 24, 0 }, { 255, 24, 0 }, SOLID },
+  [42] = { "Orange, White Blinking", { 255, 24, 0 }, { 255, 255, 255 }, BLINK },
+  [43] = { "Salmon", { 255, 7, 0 }, { 255, 7, 0 }, SOLID },
+  [44] = { "Salmon, White Blinking", { 255, 7, 0 }, { 255, 255, 255 }, BLINK },
+  [45] = { "Pink", { 255, 0, 77 }, { 255, 0, 77 }, SOLID },
+  [46] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
+  [47] = { "Pink, White Body", { 255, 0, 77 }, { 255, 255, 255 }, SOLID },
+  [48] = { "Pink, White Blinking", { 255, 0, 77 }, { 255, 255, 255 }, BLINK },
+  [49] = { "Pink Half-Arm", { 255, 0, 77 }, { 0, 0, 0 }, HALVES },
+  [50] = { "Hot Pink", { 239, 8, 255 }, { 239, 8, 255 }, SOLID },
+  [51] = { "Hot Pink, White Blinking", { 239, 8, 255 }, { 255, 255, 255 }, BLINK },
+  [52] = { "Red/White Alternating", { 255, 0, 0 }, { 255, 255, 255 }, SWAP },
+  [53] = { "Blue/Yellow Alternating", { 0, 51, 255 }, { 255, 129, 0 }, SWAP },
+  [54] = { "Red/Blue Half-Arm", { 255, 0, 0 }, { 0, 51, 255 }, HALVES },
+  [55] = { "Red/White X", { 255, 0, 0 }, { 255, 255, 255 }, CROSS },
+  [56] = { "Blue/Yellow X", { 0, 51, 255 }, { 255, 129, 0 }, CROSS },
+  [57] = { "Red/Blue X", { 255, 0, 0 }, { 0, 51, 255 }, CROSS },
+  [58] = { "Purple/Yellow Half-Arm", { 255, 0, 255 }, { 255, 129, 0 }, HALVES },
+  [59] = { "Purple/Yellow X", { 255, 0, 255 }, { 255, 129, 0 }, CROSS },
+  [60] = { "Green/White X", { 51, 255, 0 }, { 255, 255, 255 }, CROSS },
+  [61] = { "Green/Blue X", { 0, 51, 255 }, { 0, 255, 0 }, CROSS },
+  [62] = { "White Disco", { 255, 255, 255 }, { 255, 255, 255 }, DISCO },
+  [63] = { "Green Disco", { 0, 255, 0 }, { 0, 255, 0 }, DISCO },
+  [64] = { "Blue Disco", { 0, 51, 255 }, { 0, 51, 255 }, DISCO },
+  [65] = { "Green/Blue Disco", { 0, 255, 0 }, { 0, 51, 255 }, DISCO },
+  [66] = { "White Starlight", { 255, 255, 255 }, { 255, 255, 255 }, SPARKLE },
+  [68] = { "Red, Dimmed", { 64, 0, 0 }, { 64, 0, 0 }, SOLID },
+  [69] = { "White, Dimmed", { 64, 64, 64 }, { 64, 64, 64 }, SOLID },
+  [70] = { "Purple/White Half-Arm", { 255, 0, 255 }, { 255, 255, 255 }, HALVES },
+  [71] = { "Yellow/Orange Half-Arm", { 255, 129, 0 }, { 255, 24, 0 }, HALVES },
+  [72] = { "Orange/White Half-Arm", { 255, 129, 0 }, { 255, 255, 255 }, HALVES },
+  [73] = { "Light Blue/White Half-Arm", { 0, 220, 241 }, { 255, 255, 255 }, HALVES },
+  [74] = { "Green/Yellow Half-Arm", { 0, 255, 0 }, { 255, 129, 0 }, HALVES },
+}
+
+for _, color in pairs(COLORS) do
+  for part = 2, 3 do
+    color[part] = rgb(color[part][1], color[part][2], color[part][3])
+  end
+end
+
+-- ------------------------------ frames, see vtx_remote.h, ec_remote.h and ec_settings.h
+
+local FRAME_TYPE = 0x7E
+local RECEIVER = 0xEC
+local TRANSMITTER = 0xEE
+local THIS_SCRIPT = 0xEF
+
+local GET, SET, STATUS = 0x10, 0x11, 0x90
+local SET_FREQUENCY, SET_POWER, SET_ON = 1, 2, 4
+local EC_SET, EC_RESULT = 0x12, 0x91
+local ASK_LEDS, COLOR, PILOT_MODE, LEDS_ON = 0, 2, 5, 7
+local BUSY, ANSWERS, CONFIRMED, ON, TRANSMITTING, ARMED = 1, 2, 4, 8, 16, 32
+local FIRST_COLOR, LAST_COLOR = 3, 74
+
+-- What the ELRS script asks the transmitter for its status. The answer never leaves the radio's module port.
+local PARAMETER_WRITE, TRANSMITTER_STATUS = 0x2D, 0x2E
+local HEARS_RECEIVER = 1
+
+local RESULTS = {
+  [1] = "Refused: disarm first",
+  [2] = "Refused: out of range",
+  [3] = "The VTX does not answer",
+  [4] = "The VTX refused it",
+  [5] = "The VTX did not confirm it",
+  [6] = "Choose a channel first",
+}
+
+local EC_RESULTS = {
+  [1] = RESULTS[1],
+  [2] = RESULTS[2],
+  [3] = "The EC does not answer",
+  [4] = "The EC is still busy, try again",
+}
+
+local NEEDS_FIRMWARE = "No answer. Does the receiver have firmware 1.4.0?"
+
+-- In units of 10 ms, like getTime(). An answer takes seconds at a low telemetry ratio.
+local REPEAT_AFTER = 300
+local REFRESH_AFTER = 1000
+local GIVE_UP_AFTER = 3000
+local OUTDATED_AFTER = 2500
+local NOTE_LASTS = 500
+local ASK_TRANSMITTER_EVERY = 100
+local TRANSMITTER_SILENT_AFTER = 400
+
+local status                  -- the last answer of the receiver, nil before the first
+local statusTime = 0
+local request                 -- the change that is on its way, nil when there is none
+local requestTime = 0
+local lastSendTime = -REPEAT_AFTER
+local requestNumber
+local note                    -- a text about the last action, nil when it is old
+local noteTime = 0
+local pilotMode               -- 1 or 0 once the EC has taken it from here, nil before
+local leds                    -- their color and whether they are on, nil until the receiver has told
+local askedLedsTime = -REPEAT_AFTER
+
+local isCrossfire = true      -- whether the radio's module speaks CRSF
+local hearsReceiver           -- whether the transmitter gets telemetry, nil before its first status
+local transmitterTime         -- of its last status, or of the start
+local askedTransmitterTime = 0
+
+-- ------------------------------------------------------------------ radio link
+
+local function say(text)
+  note = text
+  noteTime = getTime()
+end
+
+local function has(flag)
+  return status ~= nil and bit32.band(status.flags, flag) ~= 0
+end
+
+local function isOutdated()
+  return status == nil or getTime() - statusTime > OUTDATED_AFTER
+end
+
+-- Returns whether the radio took the frame. It holds only one at a time.
+local function push(frameType, destination, payload)
+  local frame = { destination, THIS_SCRIPT }
+  for i = 1, #payload do
+    frame[#frame + 1] = payload[i]
+  end
+  local isQueued = crossfireTelemetryPush(frameType, frame)
+  isCrossfire = isQueued ~= nil
+  return isQueued
+end
+
+local function send(payload)
+  if push(FRAME_TYPE, RECEIVER, payload) then
+    lastSendTime = getTime()
+  end
+end
+
+local function askTransmitter()
+  if push(PARAMETER_WRITE, TRANSMITTER, { 0, 0 }) then
+    askedTransmitterTime = getTime()
+  end
+end
+
+local function sendRequest()
+  send(request.payload)
+end
+
+-- Sends a request until the receiver answers it. The payload still lacks the number.
+local function start(newRequest, payload)
+  if has(ARMED) and not isOutdated() then
+    say(RESULTS[1])
+    return
+  end
+  requestNumber = requestNumber % 255 + 1
+  table.insert(payload, 2, requestNumber)
+  request = newRequest
+  request.number, request.payload, request.isAccepted = requestNumber, payload, false
+  requestTime = getTime()
+  say("Sending")
+  sendRequest()
+end
+
+local function change(what, mhz, power, on)
+  mhz, power, on = mhz or 0, power or 0, on or 0
+  start({ what = what, mhz = mhz, power = power, on = on },
+        { SET, what, bit32.band(mhz, 0xFF), bit32.rshift(mhz, 8), power, on })
+end
+
+local function changeEc(setting, value)
+  start({ setting = setting, value = value }, { EC_SET, setting, value })
+end
+
+-- With a text when it did not work. When it did, the button has turned green.
+local function finish(problem)
+  request = nil
+  if problem then
+    say(problem)
+  else
+    note = nil
+  end
+end
+
+-- Why nothing can come back from the receiver, nil when no reason is known.
+local function linkProblem()
+  if not isCrossfire then
+    return "Set the radio's module to CRSF in the model setup"
+  elseif getTime() - transmitterTime > TRANSMITTER_SILENT_AFTER then
+    return "The ELRS transmitter does not answer the radio"
+  elseif hearsReceiver == false then
+    return "The transmitter gets no telemetry from the receiver"
+  end
+end
+
+local function describeState()
+  if status == nil then
+    return "Asking the receiver"
+  elseif isOutdated() then
+    return "No answer from the receiver"
+  elseif not has(ANSWERS) then
+    return RESULTS[3]
+  elseif has(BUSY) then
+    return "The receiver is setting up the VTX"
+  elseif has(ARMED) then
+    return "Armed: no changes"
+  elseif has(ON) and not has(TRANSMITTING) then
+    return "Warning: the VTX has switched its output off"
+  end
+  return "Ready"
+end
+
+local function handleStatus(data)
+  local number, result = data[4], data[5]
+  status = { flags = data[6], mhz = data[7] + data[8] * 256, power = bit32.band(data[9], 15),
+             maxPower = bit32.rshift(data[9], 4) }
+  statusTime = getTime()
+  if request == nil or number ~= request.number then
+    return -- an answer to GET or to something older
+  end
+  request.isAccepted = true
+  if result ~= 0 then
+    finish(RESULTS[result] or ("Error " .. result))
+  elseif has(BUSY) then
+    say("Waiting for the VTX")
+  elseif has(CONFIRMED) then
+    finish()
+  end
+end
+
+local function handleEcResult(data)
+  local number, result = data[4], data[5]
+  leds = { color = data[6], isOn = data[7] == 1 }
+  if request == nil or number ~= request.number then
+    return
+  elseif result ~= 0 then
+    finish(EC_RESULTS[result] or ("Error " .. result))
+    return
+  elseif request.setting == PILOT_MODE then
+    pilotMode = request.value
+  end
+  finish()
+end
+
+local function readAnswers()
+  local frameType, data = crossfireTelemetryPop()
+  while frameType do
+    if frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == STATUS and data[9] then
+      handleStatus(data)
+    elseif frameType == FRAME_TYPE and data[2] == RECEIVER and data[3] == EC_RESULT and data[7] then
+      handleEcResult(data)
+    elseif frameType == TRANSMITTER_STATUS and data[2] == TRANSMITTER and data[6] then
+      hearsReceiver = bit32.band(data[6], HEARS_RECEIVER) ~= 0
+      transmitterTime = getTime()
+    end
+    frameType, data = crossfireTelemetryPop()
+  end
+end
+
+local function describeSilence()
+  if request.isAccepted then
+    return "The change was not confirmed"
+  elseif request.setting and status and hearsReceiver then
+    return NEEDS_FIRMWARE
+  end
+  return "No answer from the receiver"
+end
+
+local function talk()
+  local now = getTime()
+  readAnswers()
+  if request and now - requestTime > GIVE_UP_AFTER then
+    finish(describeSilence())
+  end
+  if request then
+    if now - lastSendTime >= REPEAT_AFTER then
+      if request.isAccepted then
+        send({ GET })
+      else
+        sendRequest() -- the receiver carries out a repeated request only once
+      end
+    end
+  elseif now - lastSendTime >= REPEAT_AFTER
+      and (isOutdated() or not has(CONFIRMED) or now - statusTime >= REFRESH_AFTER) then
+    send({ GET })
+  elseif leds == nil and not isOutdated() and now - askedLedsTime >= REPEAT_AFTER then
+    if push(FRAME_TYPE, RECEIVER, { EC_SET, 0, ASK_LEDS, 0 }) then
+      askedLedsTime = now -- a time of its own, so that the VTX's status does not have to wait
+    end
+  end
+  if now - askedTransmitterTime >= ASK_TRANSMITTER_EVERY then
+    askTransmitter()
+  end
+end
+
+-- ------------------------------------------------------------- buttons on pages
+
+-- A page is a list of buttons: x, y, w, h, text, action, and optionally what it stands for: mhz,
+-- power, pilotMode, color, or "switch" for one that turns "VTX" or "LEDs" on and off. "row" is
+-- what PAGE jumps over.
+local mainPage = {}
+local keypad = {}
+local ledPage = {}
+local colorPage = {}
+local page = mainPage
+local cursor = { [mainPage] = 1, [keypad] = 1, [ledPage] = 1, [colorPage] = 1 }
+local typed = ""
+
+local function add(target, button)
+  target[#target + 1] = button
+end
+
+local function open(target)
+  page = target
+end
+
+local function pressDigit(digit)
+  if #typed < 4 then
+    typed = typed .. digit
+  end
+end
+
+local function acceptTyped()
+  local mhz = tonumber(typed)
+  if mhz and mhz >= MIN_MHZ and mhz <= MAX_MHZ then
+    open(mainPage)
+    change(SET_FREQUENCY, mhz)
+  else
+    say(string.format("Only %d to %d MHz", MIN_MHZ, MAX_MHZ))
+    typed = ""
+  end
+end
+
+local function openKeypad()
+  typed = ""
+  open(keypad)
+end
+
+-- Returns whether the VTX or the LEDs are on, or will be after the change on its way. nil: not known.
+local function isOn(what)
+  if request and what == "VTX" and request.what == SET_ON then
+    return request.on == 1, true
+  elseif request and what == "LEDs" and request.setting == LEDS_ON then
+    return request.value == 1, true
+  elseif what == "VTX" then
+    if status then
+      return has(ON)
+    end
+  elseif leds then
+    return leds.isOn
+  end
+end
+
+local function toggle(what)
+  local on, isOnItsWay = isOn(what)
+  if isOnItsWay then
+    return -- pressed twice
+  elseif on == nil or (what == "VTX" and isOutdated()) then
+    say(what == "LEDs" and not isOutdated() and NEEDS_FIRMWARE or "Asking the receiver, try again")
+  elseif what == "VTX" then
+    change(SET_ON, nil, nil, on and 0 or 1)
+  else
+    changeEc(LEDS_ON, on and 0 or 1)
+  end
+end
+
+local function makeMainPage()
+  for row = 1, #BANDS do
+    for channel = 1, 8 do
+      local mhz = BANDS[row][channel + 1]
+      add(mainPage, { x = 30 + (channel - 1) * 56, y = 40 + (row - 1) * 31, w = 53, h = 28, row = row,
+                      text = tostring(mhz), mhz = mhz, action = function() change(SET_FREQUENCY, mhz) end })
+    end
+  end
+  local y, row = 200, #BANDS + 1
+  add(mainPage, { x = 30, y = y, w = 78, h = 32, row = row, text = "Type MHz", action = openKeypad })
+  add(mainPage, { x = 112, y = y, w = 108, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
+  for power = 1, 4 do
+    add(mainPage, { x = 224 + (power - 1) * 34, y = y, w = 31, h = 32, row = row, text = "P" .. power,
+                    power = power, action = function() change(SET_POWER, nil, power) end })
+  end
+  add(mainPage, { x = 361, y = y, w = 114, h = 32, row = row, text = "VTX", switch = "VTX",
+                  action = function() toggle("VTX") end })
+end
+
+local function makeKeypad()
+  local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "OK" }
+  for i = 1, #keys do
+    local key = keys[i]
+    local action = function() pressDigit(key) end
+    if key == "Del" then
+      action = function() typed = string.sub(typed, 1, -2) end
+    elseif key == "OK" then
+      action = acceptTyped
+    end
+    add(keypad, { x = 180 + (i - 1) % 3 * 82, y = 44 + math.floor((i - 1) / 3) * 47, w = 78, h = 43,
+                  row = math.floor((i - 1) / 3) + 1, text = key, action = action })
+  end
+  add(keypad, { x = 30, y = 185, w = 120, h = 43, row = 5, text = "Cancel",
+                action = function() open(mainPage) end })
+end
+
+local function setColor(color)
+  changeEc(COLOR, color)
+end
+
+-- The one that the LEDs have, or will have after the change on its way. nil: not known.
+local function currentColor()
+  if request and request.setting == COLOR then
+    return request.value
+  end
+  return leds and COLORS[leds.color] and leds.color
+end
+
+local previewed = FIRST_COLOR -- the color of the drone on the color page
+
+local function openColors()
+  previewed = currentColor() or previewed
+  for i = 1, #colorPage do
+    if colorPage[i].color == previewed then
+      cursor[colorPage] = i
+    end
+  end
+  open(colorPage)
+end
+
+-- All pilots in one line, the newest season last. The line is a ring.
+local pilots = {}
+local shownPilot
+
+local function makePilots()
+  for i = 1, #SEASONS do
+    local season = SEASONS[i]
+    shownPilot = #pilots + 1 -- the first one of the newest season
+    for number = 1, #season do
+      local name, color = season[number][1], season[number].color
+      add(pilots, { name = name, color = color, picture = season.name .. "/" .. string.lower(name) .. ".png",
+                    title = string.format("Season %s   %d / %d", season.name, number, #season) })
+    end
+  end
+end
+
+local function pilotBeside(step)
+  return (shownPilot - 1 + step) % #pilots + 1
+end
+
+local function turnPilots(step)
+  shownPilot = pilotBeside(step)
+  cursor[ledPage] = 1
+end
+
+local function makeLedPage()
+  add(ledPage, { x = 82, y = 38, w = 176, h = 189, row = 1, isPilot = true,
+                 action = function() setColor(pilots[shownPilot].color) end })
+  local buttons = {
+    { text = "LEDs", switch = "LEDs", action = function() toggle("LEDs") end },
+    { text = "All colors", action = openColors },
+    { text = "Pilot mode ON", pilotMode = 1, action = function() changeEc(PILOT_MODE, 1) end },
+    { text = "Pilot mode OFF", pilotMode = 0, action = function() changeEc(PILOT_MODE, 0) end },
+    { text = "Back", action = function() open(mainPage) end },
+  }
+  for i = 1, #buttons do
+    local button = buttons[i]
+    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 39, 130, 33, 2
+    add(ledPage, button)
+  end
+end
+
+local function makeColorPage()
+  for color = FIRST_COLOR, LAST_COLOR do
+    if COLORS[color] then
+      local column, row = #colorPage % 9, math.floor(#colorPage / 9)
+      add(colorPage, { x = 246 + column * 26, y = 38 + row * 25, w = 22, h = 21, margin = 2, row = row + 1,
+                       color = color, action = function() setColor(color) end })
+    end
+  end
+  add(colorPage, { x = 8, y = 204, w = 136, h = 28, row = 9, text = "Set color", isPreviewed = true,
+                   action = function() setColor(previewed) end })
+  add(colorPage, { x = 150, y = 204, w = 80, h = 28, row = 9, text = "Back", action = function() open(ledPage) end })
+end
+
+local function isVisible(button)
+  return button.power == nil or button.power <= (status and status.maxPower or 3)
+end
+
+-- --------------------------------------------------------------------- drawing
+
+-- "confirmed": the VTX is there, "wanted": on its way.
+local function stateOf(button)
+  if button.switch then
+    local on, isOnItsWay = isOn(button.switch)
+    if isOnItsWay then
+      return "wanted"
+    end
+    return on and not isOutdated() and (button.switch == "LEDs" or has(CONFIRMED)) and "confirmed" or nil
+  end
+  if request then
+    if (button.mhz and request.what == SET_FREQUENCY and button.mhz == request.mhz)
+        or (button.power and request.what == SET_POWER and button.power == request.power)
+        or (button.pilotMode and request.setting == PILOT_MODE and button.pilotMode == request.value) then
+      return "wanted"
+    end
+  end
+  if button.pilotMode then
+    return button.pilotMode == pilotMode and "confirmed" or nil
+  end
+  local color = button.isPilot and pilots[shownPilot].color or button.isPreviewed and previewed or button.color
+  if color then
+    if request and request.setting == COLOR then
+      return request.value == color and "wanted" or nil
+    end
+    return leds and leds.isOn and leds.color == color and "confirmed" or nil
+  end
+  if isOutdated() or not has(CONFIRMED) then
+    return nil
+  end
+  if (button.mhz and button.mhz == status.mhz) or (button.power and button.power == status.power) then
+    return "confirmed"
+  end
+end
+
+local function textOf(button)
+  if not button.switch then
+    return button.text
+  end
+  local on = isOn(button.switch)
+  return button.text .. (on == nil and " ?" or on and " ON" or " OFF")
+end
+
+-- A rectangle that leans to the right by "slant" pixels.
+local function drawSlanted(x, y, w, h, slant, color)
+  local left, right, bottom = x + slant, x + w - 1 - slant, y + h - 1
+  lcd.drawFilledTriangle(left, y, left, bottom, x, bottom, color)
+  lcd.drawFilledTriangle(right, y, x + w - 1, y, right, bottom, color)
+  lcd.drawFilledRectangle(left, y, right - left + 1, h, color)
+end
+
+local pictures = {} -- by pilot: a bitmap, or false when there is none
+local hasLoaded     -- one picture per run() at most, because the SD card is slow
+
+local function pictureOf(pilot)
+  if pictures[pilot] == nil and not hasLoaded then
+    hasLoaded = true
+    local picture = Bitmap.open(PICTURES .. pilot.picture)
+    pictures[pilot] = Bitmap.getSize(picture) > 0 and picture
+  end
+  return pictures[pilot]
+end
+
+local function drawPilot(pilot, x, y, w, h, percent)
+  local picture = pictureOf(pilot)
+  if picture then
+    lcd.drawBitmap(picture, x, y, percent)
+    return
+  end
+  local stripe = math.floor(h / 4)
+  lcd.drawFilledRectangle(x, y, w, h, BUTTON)
+  lcd.drawFilledRectangle(x, y, w, stripe, COLORS[pilot.color][2])
+  lcd.drawFilledRectangle(x, y + h - stripe, w, stripe, COLORS[pilot.color][3])
+  lcd.drawText(x + math.floor(w / 2), y + math.floor(h / 2) - 10, pilot.name,
+               CENTER + (percent < 100 and SMLSIZE or 0) + WHITE)
+end
+
+-- The chosen pilot with a frame, and the ones beside it.
+local function drawPilots(card, frame, isSelected)
+  local LEFT, RIGHT_SIDE, Y, W, H, PERCENT = 5, 265, 60, 70, 75, 40
+  local arrow = isSelected and WHITE or STRIPE
+  hasLoaded = false
+  lcd.drawFilledRectangle(card.x - 4, card.y - 4, card.w + 8, card.h + 8, frame or arrow)
+  drawPilot(pilots[shownPilot], card.x, card.y, card.w, card.h, 100)
+  drawPilot(pilots[pilotBeside(-1)], LEFT, Y, W, H, PERCENT)
+  drawPilot(pilots[pilotBeside(1)], RIGHT_SIDE, Y, W, H, PERCENT)
+  lcd.drawFilledTriangle(28, 168, 52, 154, 52, 182, arrow)
+  lcd.drawFilledTriangle(312, 168, 288, 154, 288, 182, arrow)
+end
+
+-- Four corners in a circle, as they come from the drawing below.
+local function drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, color)
+  lcd.drawFilledTriangle(x1, y1, x2, y2, x3, y3, color)
+  lcd.drawFilledTriangle(x1, y1, x3, y3, x4, y4, color)
+end
+
+-- A piece of a diagonal arm: from one distance to the other, both along x and y.
+local function drawArm(x, y, right, down, from, to, thickness, color)
+  local t = thickness
+  drawQuad(x + right * (from + t), y + down * (from - t), x + right * (to + t), y + down * (to - t),
+           x + right * (to - t), y + down * (to + t), x + right * (from - t), y + down * (from + t), color)
+end
+
+-- Colors of the inner and the outer half of an arm (1 to 4) at a step of the pattern.
+local function armColors(color, arm, step)
+  local first, second, pattern = color[2], color[3], color[4]
+  if (pattern == SWAP or pattern == CROSS or pattern == HALVES) and step % 2 == 1 then
+    first, second = second, first
+  end
+  if pattern == HALVES then
+    return first, second
+  elseif pattern == CROSS and (arm == 2 or arm == 3) then
+    return second, second
+  elseif pattern == DISCO and step % 2 == 1 then
+    return LED_OFF, LED_OFF
+  elseif pattern == SPARKLE then
+    return (arm + step) % 3 > 0 and first or LED_OFF, (arm * 2 + step) % 3 > 0 and first or LED_OFF
+  end
+  return first, first
+end
+
+-- Color of a piece of the body (1 to 5).
+local function bodyColor(color, piece, step)
+  local pattern = color[4]
+  if pattern == SWAP and step % 2 == 1 then
+    return color[2]
+  elseif (pattern == BLINK and step % 2 == 1)
+      or ((pattern == DISCO or pattern == SPARKLE) and (piece * 2 + step) % 3 == 0) then
+    return LED_OFF
+  end
+  return color[3]
+end
+
+-- The drone from above, its nose up. The patterns are slower than the real ones.
+local function drawDrone(x, y, color)
+  local ARM, PROPELLER = 58, 25
+  local step = math.floor(getTime() / 35)
+  for arm = 1, 4 do
+    local right, down = arm % 2 == 1 and -1 or 1, arm < 3 and -1 or 1
+    local inner, outer = armColors(color, arm, step)
+    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, PROPELLER, LED_OFF)
+    lcd.drawCircle(x + right * ARM, y + down * ARM, PROPELLER, STRIPE)
+    drawArm(x, y, right, down, 8, ARM + 3, 6, BUTTON)
+    drawArm(x, y, right, down, 14, 32, 3, inner)
+    drawArm(x, y, right, down, 34, 52, 3, outer)
+    lcd.drawFilledCircle(x + right * ARM, y + down * ARM, 5, STRIPE)
+  end
+  drawQuad(x - 10, y - 40, x + 10, y - 40, x + 17, y - 28, x - 17, y - 28, BUTTON)
+  lcd.drawFilledRectangle(x - 17, y - 28, 35, 62, BUTTON)
+  lcd.drawFilledCircle(x, y - 34, 4, RED) -- the camera
+  for piece = 1, 5 do
+    lcd.drawFilledRectangle(x - 11, y - 35 + piece * 11, 23, 9, bodyColor(color, piece, step))
+  end
+end
+
+local function drawColor(button, frame)
+  local half = math.floor(button.w / 2)
+  if frame then
+    lcd.drawFilledRectangle(button.x - 3, button.y - 3, button.w + 6, button.h + 6, frame)
+    lcd.drawFilledRectangle(button.x - 1, button.y - 1, button.w + 2, button.h + 2, BACKGROUND)
+  end
+  lcd.drawFilledRectangle(button.x, button.y, half, button.h, COLORS[button.color][2])
+  lcd.drawFilledRectangle(button.x + half, button.y, button.w - half, button.h, COLORS[button.color][3])
+end
+
+local function drawButton(button, isSelected)
+  local state = stateOf(button)
+  local background = state == "confirmed" and CONFIRMED_COLOR or state == "wanted" and WANTED
+  if button.isPilot then
+    drawPilots(button, background, isSelected)
+    return
+  elseif button.color then
+    drawColor(button, background or isSelected and WHITE)
+    return
+  end
+  if isSelected then
+    drawSlanted(button.x - 4, button.y - 3, button.w + 8, button.h + 6, 7, WHITE)
+  end
+  drawSlanted(button.x, button.y, button.w, button.h, 6, background or BUTTON)
+  local size = button.h > 40 and MIDSIZE or 0
+  local offset = button.h > 40 and 5 or button.h > 30 and 6 or 4
+  lcd.drawText(button.x + math.floor(button.w / 2), button.y + offset, textOf(button),
+               CENTER + size + (background and BLACK or WHITE))
+end
+
+local function nameOf(mhz)
+  for row = #BANDS, 1, -1 do
+    for channel = 1, 8 do
+      if BANDS[row][channel + 1] == mhz then
+        return BANDS[row][1] .. channel .. "  "
+      end
+    end
+  end
+  return ""
+end
+
+local function describeChannel()
+  if status.mhz == 0 then
+    return "Channel unknown"
+  end
+  return nameOf(status.mhz) .. status.mhz .. " MHz"
+end
+
+local function headline()
+  if page == ledPage then
+    return pilots[shownPilot].title
+  elseif page == colorPage then
+    return "All colors"
+  elseif status == nil then
+    return "Reading the VTX"
+  elseif isOutdated() then
+    return "Contact lost"
+  elseif has(BUSY) then
+    return "Changing"
+  elseif not has(CONFIRMED) then
+    return describeChannel() .. "  not confirmed"
+  end
+  return describeChannel() .. (status.power > 0 and "  P" .. status.power or "") .. (has(ON) and "  ON" or "  OFF")
+end
+
+local function footer()
+  if note and request == nil and getTime() - noteTime > NOTE_LASTS then
+    note = nil
+  end
+  local problem = isOutdated() and linkProblem()
+  if problem then
+    return problem
+  elseif note then
+    return note
+  elseif page == keypad then
+    return string.format("Type %d to %d MHz, then OK", MIN_MHZ, MAX_MHZ)
+  elseif isOutdated() or has(ARMED) then
+    return describeState()
+  elseif page == ledPage and cursor[page] == 1 then
+    return pilots[shownPilot].name .. ": " .. COLORS[pilots[shownPilot].color][1] .. ".  Tap or ENTER to choose"
+  elseif page == ledPage and currentColor() then
+    return "Color of the LEDs: " .. COLORS[currentColor()][1]
+  elseif page == colorPage then
+    return COLORS[previewed][1] .. ".  Tap again or ENTER to set it"
+  elseif request then
+    return "Sending"
+  end
+  return describeState()
+end
+
+-- The edge of the red side at a height.
+local function edgeAt(y)
+  return 272 - math.floor(y * 100 / 238)
+end
+
+local function drawRedSide(top, bottom, color)
+  local upper, lower = edgeAt(top), edgeAt(bottom)
+  lcd.drawFilledTriangle(upper, top, upper, bottom, lower, bottom, color)
+  lcd.drawFilledRectangle(upper, top, LCD_W - upper, bottom - top + 1, color)
+end
+
+local function drawBackground()
+  lcd.clear(BACKGROUND)
+  local top, bottom = edgeAt(0), edgeAt(237)
+  lcd.drawFilledTriangle(top - 16, 0, top, 0, bottom, 237, STRIPE)
+  lcd.drawFilledTriangle(top - 16, 0, bottom - 16, 237, bottom, 237, STRIPE)
+  drawRedSide(0, 31, DARK_RED)
+  drawRedSide(32, 237, RED)
+  if page == colorPage then
+    lcd.drawFilledRectangle(0, 32, LCD_W, 206, BACKGROUND)
+  end
+  lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
+end
+
+-- ------------------------------------------------------------------ the pages
+
+local function draw()
+  drawBackground()
+  lcd.drawText(32, 6, "DRL Race Deck", BOLD + WHITE)
+  lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)
+  if page == mainPage then
+    for row = 1, #BANDS do
+      lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], BOLD + WHITE)
+    end
+  elseif page == colorPage then
+    drawDrone(119, 117, COLORS[previewed])
+  elseif page == keypad then
+    lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
+    lcd.drawText(30, 110, "MHz", WHITE)
+  end
+  for i = 1, #page do
+    if isVisible(page[i]) then
+      drawButton(page[i], i == cursor[page])
+    end
+  end
+  lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
+  lcd.drawText(30, 244, footer(), WHITE)
+end
+
+-- ----------------------------------------------------------------------- input
+
+local function select(index)
+  cursor[page] = index
+  previewed = page[index].color or previewed
+end
+
+-- On the LED page the wheel stays with the pilots or with the buttons, PAGE changes between them.
+local function move(direction)
+  local index = cursor[page]
+  if page[index].isPilot then
+    turnPilots(direction)
+    return
+  end
+  repeat
+    index = (index - 1 + direction) % #page + 1
+  until isVisible(page[index]) and not page[index].isPilot
+  select(index)
+end
+
+-- To the first button of the next row, or of the previous one.
+local function moveRow(direction)
+  local rows = page[#page].row
+  local row = (page[cursor[page]].row - 1 + direction) % rows + 1
+  for i = 1, #page do
+    if page[i].row == row then
+      select(i)
+      return
+    end
+  end
+end
+
+local function press(index)
+  select(index)
+  page[index].action()
+end
+
+-- The first tap on a color only shows it.
+local function touched(x, y)
+  for i = 1, #page do
+    local b = page[i]
+    local margin = b.margin or 0
+    if isVisible(b) and x >= b.x - margin and x < b.x + b.w + margin
+        and y >= b.y - margin and y < b.y + b.h + margin then
+      if b.color and b.color ~= previewed then
+        select(i)
+      else
+        press(i)
+      end
+      return
+    end
+  end
+  if page == ledPage and x < 340 then -- beside the pilot
+    turnPilots(x < page[1].x and -1 or 1)
+  end
+end
+
+-- Returns true to leave the script.
+local function handleEvent(event, touchState)
+  if event == nil or event == 0 then
+    return false
+  end
+  note = nil -- the user has moved on
+  if event == EVT_VIRTUAL_EXIT then
+    if page == mainPage then
+      return true
+    end
+    open(page == colorPage and ledPage or mainPage)
+  elseif event == EVT_VIRTUAL_NEXT then
+    move(1)
+  elseif event == EVT_VIRTUAL_PREV then
+    move(-1)
+  elseif event == EVT_VIRTUAL_NEXT_PAGE then
+    moveRow(1)
+  elseif event == EVT_VIRTUAL_PREV_PAGE then
+    moveRow(-1)
+  elseif event == EVT_VIRTUAL_ENTER then
+    press(cursor[page])
+  elseif event == EVT_TOUCH_TAP and touchState then
+    touched(touchState.x, touchState.y)
+  elseif event == EVT_TOUCH_SLIDE and touchState and page == ledPage then
+    if touchState.swipeLeft then
+      turnPilots(1)
+    elseif touchState.swipeRight then
+      turnPilots(-1)
+    end
+  end
+  return false
+end
+
+local function init()
+  transmitterTime = getTime()
+  requestNumber = getTime() % 255 + 1 -- not where the last run started
+  makeMainPage()
+  makeKeypad()
+  makePilots()
+  makeLedPage()
+  makeColorPage()
+end
+
+local function run(event, touchState)
+  talk()
+  if handleEvent(event, touchState) then
+    return 1
+  end
+  draw()
+  return 0
+end
+
+return { init = init, run = run }
