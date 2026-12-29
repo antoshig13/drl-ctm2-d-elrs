@@ -193,7 +193,7 @@ Open DRL Pit Crew again. It finds the latest release by itself.
 3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
 4. Disarm, keep the radio close, start **SYS > Tools > DRL OTA Pit Stop**, and press **ENTER**.
 
-The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
+The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept. To stop an update, press **RTN** twice within 3 seconds.
 
 **Just want to see the flight?** Before you press ENTER, tap the checkered gate three times quickly. This plays a demo of 15 seconds that sends nothing. It needs no drone and no `ctm_rx.bin`.
 
@@ -212,7 +212,7 @@ Switch the drone and the radio on, wait for the steady green LED, and open **SYS
 | choose a channel | Tap it, or turn to it with the wheel and press. **PAGE** jumps to the next row |
 | type a frequency | **Type MHz**, enter 5645 to 5945, then **OK** |
 | change the power | **P1** is the lowest, **P3** is DRL's level |
-| switch the video off or on | Press the **VTX** button. It shows the state, and green means on |
+| switch the video off or on | Press the **VTX** button. It shows the state, and green means on. To switch it off, press again within 5 seconds |
 | choose a pilot, change the LEDs | **[LEDs](#choose-your-pilot-and-change-the-leds)** |
 | leave | **RTN** |
 
