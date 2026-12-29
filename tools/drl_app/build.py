@@ -3,7 +3,7 @@
 
 usage: build.py radio-sd-card.zip 1.4.0
 
-The zip is built in, for computers without internet. With internet, the program takes the zip of the
+The zip and the .hex of firmware/ are built in, for computers without internet. With internet, the program takes those of the
 latest release on GitHub instead, so a new release doesn't need a new program.
 """
 import os
@@ -44,6 +44,10 @@ def main():
         sys.exit(__doc__)
     (HERE / "package").mkdir(exist_ok=True)
     shutil.copyfile(sys.argv[1], HERE / "package" / "radio-sd-card.zip")
+    project = HERE.parent.parent
+    shutil.copyfile(project / "docs" / "images" / "swd-pinout.jpg", HERE / "package" / "swd-pinout.jpg")
+    firmware = max((project / "firmware").glob("elrs-rx-mk22-v*.hex"), key=lambda file: [int(n) for n in re.findall(r"\d+", file.stem)])
+    shutil.copyfile(firmware, HERE / "package" / "firmware.hex")
     (HERE / "package" / "version.txt").write_text(sys.argv[2])
     subprocess.run(["go", "vet", "./..."], cwd=HERE, check=True)
     subprocess.run(["go", "test", "./..."], cwd=HERE, check=True)

@@ -306,10 +306,12 @@ func TestDownload(t *testing.T) {
 			answer.Write(data)
 			return
 		}
-		fmt.Fprintf(answer, `{"tag_name":"v1.10.0","assets":[{"name":"radio-sd-card.zip","digest":"sha256:%s","browser_download_url":"http://%s/zip"}]}`, digest, request.Host)
+		fmt.Fprintf(answer, `{"tag_name":"v1.10.0","assets":[
+			{"name":"elrs-rx-mk22-v1.10.0.hex","digest":"sha256:%[1]s","browser_download_url":"http://%[2]s/zip"},
+			{"name":"DRL-Pit-Crew-windows.exe","browser_download_url":"http://%[2]s/none"},{"name":"radio-sd-card.zip","digest":"sha256:%[1]s","browser_download_url":"http://%[2]s/zip"}]}`, digest, request.Host)
 	}))
 	defer server.Close()
-	if pack, err := Download(server.URL, "1.9.0"); err != nil || pack.Version != "1.10.0" {
+	if pack, err := Download(server.URL, "1.9.0"); err != nil || pack.Version != "1.10.0" || !pack.HasApp || !bytes.Equal(pack.Firmware, data) {
 		t.Error(pack, err)
 	}
 	if pack, err := Download(server.URL, "1.11.0"); err != nil || pack != nil {

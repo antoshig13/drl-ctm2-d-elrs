@@ -46,6 +46,15 @@
   dt { color: #c9cbd2; }
   dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .release button { padding: 6px 20px; margin-left: 14px; }
+  #wiring { position: absolute; left: 24px; top: 8px; width: calc(100% - 60px); height: calc(100% - 24px); object-fit: contain; }
+  .path { overflow-wrap: anywhere; font-size: 14px; }
+  label { display: flex; gap: 10px; margin: 16px 0 4px; align-items: baseline; }
+  input { accent-color: var(--red); width: 17px; height: 17px; flex: none; }
+  button:disabled { opacity: .45; cursor: default; }
+  details { margin-top: 22px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details button { font-size: 13px; }
+  .path + button, ol + button, section > button { margin-top: 16px; }
   .soft { color: #c9cbd2; }
   .choices { display: grid; gap: 10px; }
   footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 20px 0 58px; position: relative; }
@@ -60,7 +69,8 @@
   <div class="release" id="release"></div>
 </header>
 <main>
-  <div class="course"><canvas id="course" role="img" aria-label="A drone flies through gates as the work goes on"></canvas></div>
+  <div class="course"><canvas id="course" role="img" aria-label="A drone flies through gates as the work goes on"></canvas>
+    <img id="wiring" hidden alt="The pads on the edge of the receiver, from the top: VTref, SWDIO, GND, SWCLK, GND, and at the bottom nReset"></div>
   <div class="panel">
     <nav role="tablist">
       <button role="tab" id="radio-tab">Radio</button>
@@ -75,6 +85,7 @@
 "use strict";
 const token = new URLSearchParams(location.search).get("token");
 const get = id => document.getElementById(id);
+get("wiring").src = `/wiring.jpg?token=${token}`;
 let state = null, tab = "radio", isLost = false;
 
 // Text from the SD card and the chip only ever becomes text, never HTML.
@@ -86,7 +97,7 @@ function make(tag, content, properties = {}) {
 const act = (path, argument = "") =>
   fetch(`${path}?argument=${encodeURIComponent(argument)}`, { method: "POST", headers: { "X-Token": token } });
 const steps = texts => make("ol", texts.map(text => make("li", text)));
-const button = (text, action, className = "") => make("button", text, { onclick: action, className });
+const button = (text, action, className = "", more = {}) => make("button", text, { onclick: action, className, ...more });
 const nameOf = path => path.split("/").pop();
 // The files of a package, short: the pilots only by their names.
 function packed(paths) {
@@ -138,8 +149,71 @@ function radioView({ radio, release }) {
   }
 }
 
-function receiverView() {
-  return { status: "Not in this version yet", progress: 0, panel: [make("h2", "Receiver")] };
+const PARTS = { // of the whole way of the drone
+  "Reading the old firmware": [0, .2], "Checking the backup": [.2, .4], "Comparing": [.4, .45], "Flashing": [.45, .85],
+  "Checking the new firmware": [.85, 1] };
+const beforeConnecting = () => [make("h2", "Before you connect"), steps([
+  "Take the propellers off.",
+  "Fit all antennas, including the video transmitter's.",
+  "Connect SWDIO, SWCLK and GND of the probe to the pads in the picture. Leave its 3.3 V and 5 V output unconnected.",
+  "Plug the probe into this computer, and the battery into the drone."])];
+
+function receiverView({ receiver }) {
+  const { firmware, latest } = receiver;
+  const send = (name, argument) => () => act(`/receiver/${name}`, argument);
+  const flash = argument => button(`Back up and flash ${latest}`, send("flash", argument), "go");
+  const found = make("dl", [make("dt", "On the receiver"), make("dd", [firmware.name, firmware.version].filter(Boolean).join(" ")),
+                            make("dt", "Latest release"), make("dd", latest)]);
+  const saved = receiver.backup ? [make("h3", "The old firmware is saved in"), make("p", receiver.backup, { className: "path" })] : [];
+  const probe = `Probe: ${receiver.probe}`;
+  switch (receiver.step) {
+    case "choose":
+      return { status: "Choose a probe", progress: 0, isWiring: true, panel: [make("h2", "Your debug probe"),
+        make("div", receiver.probes.map(({ id, name, problem }) =>
+          problem ? make("p", [make("b", name), `: ${problem}.`]) : button(name, send("choose", id))), { className: "choices" })] };
+    case "connecting":
+      return { status: "Waiting for the receiver", hint: probe, progress: 0, isWiring: true, panel: [
+        make("h2", "The probe works, but no receiver answers"), steps(["Plug the battery into the drone. The probe doesn't power the receiver.",
+          "Check the wires SWDIO, SWCLK and GND with the picture."])] };
+    case "ready": {
+      const isUnknown = firmware.kind === "unknown", isSame = firmware.version === latest;
+      return { status: "Receiver found", hint: probe, progress: 0, panel: [
+        make("h2", isUnknown ? "Is this really a CTM2-D receiver?" : isSame ? "Your receiver is up to date" : "Your receiver is connected",
+             { className: isSame ? "good" : "" }), found,
+        make("p", isUnknown ? "The chip is the right one, but its firmware is neither DRL's nor DRL Racer4 Reborn. On another board, this firmware will not work."
+          : firmware.kind === "broken" ? "Flashing was interrupted the last time. Flash it again to repair it."
+          : isSame ? "You can still flash it again."
+          : "The old firmware is saved on this computer first, so that you can put it back."),
+        flash(isUnknown ? "unknown" : ""),
+        ...!receiver.backups.length ? [] : [make("details", [make("summary", "Put an earlier firmware back"),
+          make("p", "The firmware that is on it now is saved first."),
+          make("div", receiver.backups.map(name => button(name, send("restore", name))), { className: "choices" })])]] };
+    }
+    case "locked":
+      return { status: "The chip is locked", hint: probe, progress: 0, panel: [make("h2", "This chip is locked"),
+        make("p", "Its firmware can't be read, so it can't be saved. To flash it, the whole chip has to be erased. The old firmware is then lost for good."),
+        make("p", "Keep a wire ready: you may be asked to connect the pad nReset to GND."),
+        make("label", [make("input", [], { type: "checkbox", onchange: event => {
+          get("erase").disabled = !event.target.checked; } }), "Erase it. I don't need the old firmware."]),
+        button(`Erase and flash ${latest}`, send("erase", "ERASE THE LOCKED CHIP"), "", { id: "erase", disabled: true })] };
+    case "working": {
+      const [from, to] = PARTS[receiver.work] ?? [0, 0], part = receiver.total ? receiver.done / receiver.total : 0;
+      return { status: receiver.total ? `${receiver.work}, ${Math.floor(100 * part)} %` : receiver.work.split(".")[0],
+        hint: "Keep the battery and the wires connected", progress: from + (to - from) * part,
+        panel: [make("h2", receiver.total ? receiver.work : receiver.work.replace(/^\w+\. /, "")),
+          make("p", "Keep the battery and the wires connected, and this window open."), ...saved] };
+    }
+    case "done":
+      return { status: "Done", hint: "Restart the receiver", progress: 1, isThrough: true, panel: [
+        make("h2", receiver.restored ? "The earlier firmware is back" : `${latest} is on your receiver`, { className: "good" }),
+        steps(["Unplug the battery.", "Remove the wires of the probe.", "Plug the battery in again."]),
+        ...saved, button("Flash another receiver", send("again"))] };
+    case "failed":
+      return { status: "Not finished", progress: 0, panel: [make("h2", "That didn't work"), make("p", receiver.problem), ...saved,
+        button("Try again", send("again"))] };
+    default:
+      return { status: "Waiting for the probe", progress: 0, isWiring: true, panel: beforeConnecting() };
+  }
 }
 
 let shown = "", view = { progress: 0 };
@@ -157,13 +231,19 @@ function show() {
   get("status").textContent = view.status;
   get("hint").textContent = view.hint ?? (note && !isLost ? note : "");
   for (const name of ["radio", "receiver"]) get(`${name}-tab`).setAttribute("aria-selected", name === tab);
+  get("wiring").hidden = !view.isWiring;
+  get("course").hidden = !!view.isWiring;
   const panel = make("div", view.panel);
   if (panel.innerHTML !== shown) { // or a button would lose the focus
     shown = panel.innerHTML;
     get("content").replaceChildren(...panel.childNodes);
   }
 }
-for (const name of ["radio", "receiver"]) get(`${name}-tab`).onclick = () => { tab = name; show(); };
+for (const name of ["radio", "receiver"]) get(`${name}-tab`).onclick = () => {
+  tab = name;
+  act("/receiver/open", name === "receiver" ? "1" : "0");
+  show();
+};
 
 const events = new EventSource(`/state?token=${token}`);
 events.onmessage = event => { isLost = false; state = JSON.parse(event.data); show(); };

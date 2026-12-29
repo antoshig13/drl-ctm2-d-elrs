@@ -13,10 +13,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"drlapp/radio"
+	"drlapp/rxflash"
 )
 
 // build.py puts the files of package/ there.
@@ -25,6 +27,10 @@ var (
 	builtInZip []byte
 	//go:embed package/version.txt
 	builtInVersion string
+	//go:embed package/firmware.hex
+	builtInFirmware []byte
+	//go:embed package/swd-pinout.jpg
+	wiring []byte
 	//go:embed page.html
 	page []byte
 )
@@ -37,8 +43,9 @@ const (
 
 // State is all that the window shows.
 type State struct {
-	Release Release    `json:"release"`
-	Radio   RadioState `json:"radio"`
+	Release  Release       `json:"release"`
+	Radio    RadioState    `json:"radio"`
+	Receiver ReceiverState `json:"receiver"`
 }
 
 // Release is what gets installed.
@@ -54,6 +61,7 @@ type app struct {
 	mutex    sync.Mutex
 	state    State
 	pack     *radio.Package
+	firmware *rxflash.Image
 	watchers map[chan struct{}]bool // the open windows
 	lastSeen time.Time              // of a window
 	busy     int                    // jobs that must not be interrupted
@@ -82,10 +90,20 @@ func (a *app) work(job func()) {
 	a.mutex.Unlock()
 }
 
+func (a *app) image() *rxflash.Image {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	return a.firmware
+}
+
 func (a *app) findRelease(url string) {
 	builtIn, err := radio.OpenPackage(builtInZip, builtInVersion)
 	if err != nil {
 		panic(err) // build.py has tested it
+	}
+	firmware, err := rxflash.ParseHex(builtInFirmware)
+	if err != nil {
+		panic(err)
 	}
 	latest, err := radio.Download(url, builtIn.Version)
 	note := ""
@@ -95,8 +113,15 @@ func (a *app) findRelease(url string) {
 	if latest == nil {
 		latest = builtIn
 	}
+	if latest.Firmware != nil {
+		if image, err := rxflash.ParseHex(latest.Firmware); err != nil {
+			note = "The receiver's firmware of this release can't be used: " + err.Error() + "."
+		} else {
+			firmware = image
+		}
+	}
 	a.mutex.Lock()
-	a.pack = latest
+	a.pack, a.firmware = latest, firmware
 	a.mutex.Unlock()
 	newApp := latest.HasApp && radio.IsNewer(latest.Version, builtIn.Version)
 	a.change(func(state *State) { state.Release = Release{Version: latest.Version, Note: note, NewApp: newApp} })
@@ -116,8 +141,17 @@ func (a *app) servePage(answer http.ResponseWriter, request *http.Request) {
 	answer.Header().Set("Cache-Control", "no-store")
 	answer.Header().Set("Referrer-Policy", "no-referrer")
 	answer.Header().Set("Content-Security-Policy",
-		"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+		"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
 	answer.Write(page)
+}
+
+func (a *app) serveWiring(answer http.ResponseWriter, request *http.Request) {
+	if !a.isAllowed(request, request.URL.Query().Get("token")) {
+		http.NotFound(answer, request)
+		return
+	}
+	answer.Header().Set("Content-Type", "image/jpeg")
+	answer.Write(wiring)
 }
 
 // serveState sends the state each time it changes, for as long as the window is open.
@@ -183,6 +217,7 @@ func (a *app) waitUntilClosed() {
 func main() {
 	releaseURL := flag.String("release", radio.LatestRelease, "where to ask for the latest release, for tests")
 	place := flag.String("look-in", "", "look for SD cards in this folder instead of the drives, for tests")
+	simulated := flag.String("simulate", "", "a made-up receiver: drl, reborn, locked, unknown or \"no chip\", for tests")
 	noWindow := flag.Bool("no-window", false, "print the address instead of opening the window, for tests")
 	flag.Parse()
 
@@ -202,18 +237,30 @@ func main() {
 		panic(err)
 	}
 	a := &app{token: hex.EncodeToString(secret), watchers: map[chan struct{}]bool{}, lastSeen: time.Now().Add(time.Minute)}
-	a.state.Radio.Step = "waiting"
+	a.state.Radio.Step, a.state.Receiver.Step = "waiting", "waiting"
 
 	radios := newRadioJob(a, *place)
+	find, folder := rxflash.Find, backupFolder()
+	if *simulated != "" {
+		probe := rxflash.Simulated(rxflash.KindStLink, *simulated, true)
+		find = func() ([]rxflash.ProbeInfo, error) { return []rxflash.ProbeInfo{probe}, nil }
+		folder = filepath.Join(os.TempDir(), "DRL Receiver Backups")
+	}
+	receivers := newReceiverJob(a, find, folder)
 	routes := http.NewServeMux()
 	routes.HandleFunc("/", a.servePage)
 	routes.HandleFunc("/state", a.serveState)
 	routes.HandleFunc("/name", func(answer http.ResponseWriter, _ *http.Request) { fmt.Fprint(answer, title) })
 	routes.HandleFunc("/radio/install", a.action(radios.choose))
+	routes.HandleFunc("/wiring.jpg", a.serveWiring)
+	for _, name := range []string{"open", "choose", "flash", "restore", "erase", "again"} {
+		routes.HandleFunc("/receiver/"+name, a.action(receivers.send(name)))
+	}
 	routes.HandleFunc("/releases", a.action(func(string) { openInUsualBrowser(releases) }))
 	go http.Serve(listener, routes)
 	go func() {
 		a.findRelease(*releaseURL)
+		go receivers.watch()
 		radios.watch()
 	}()
 

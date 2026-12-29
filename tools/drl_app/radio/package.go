@@ -19,6 +19,7 @@ import (
 const (
 	LatestRelease = "https://api.github.com/repos/antoshig13/drl-ctm2-d-elrs/releases/latest"
 	packageName   = "radio-sd-card.zip"
+	firmwareName  = "elrs-rx-mk22-v*.hex"
 	toolsFolder   = "SCRIPTS/TOOLS"
 	pilotsFolder  = "SCRIPTS/RACEDECK"
 	maxSize       = 64 << 20
@@ -29,7 +30,8 @@ type Package struct {
 	Version string
 	files   map[string][]byte
 
-	HasApp bool // the release has this program too
+	HasApp   bool   // the release has this program too
+	Firmware []byte // of the receiver, as .hex. Nothing when the release has none
 }
 
 func hashOf(data []byte) string {
@@ -125,15 +127,25 @@ func get(client *http.Client, url string) ([]byte, error) {
 	return data, err
 }
 
+type asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+}
+
+func (file asset) get() ([]byte, error) {
+	data, err := get(&http.Client{Timeout: 2 * time.Minute}, file.URL)
+	if err == nil && file.Digest != "sha256:"+hashOf(data) {
+		err = errors.New("the download of " + file.Name + " is damaged")
+	}
+	return data, err
+}
+
 // Download gets the package of the latest release, or nil when that is older than the built-in one.
 func Download(url, olderThan string) (*Package, error) {
 	var release struct {
-		Tag    string `json:"tag_name"`
-		Assets []struct {
-			Name   string `json:"name"`
-			URL    string `json:"browser_download_url"`
-			Digest string `json:"digest"`
-		} `json:"assets"`
+		Tag    string  `json:"tag_name"`
+		Assets []asset `json:"assets"`
 	}
 	answer, err := get(&http.Client{Timeout: 8 * time.Second}, url)
 	if err != nil {
@@ -145,26 +157,28 @@ func Download(url, olderThan string) (*Package, error) {
 	if compareVersions(release.Tag, olderThan) < 0 {
 		return nil, nil
 	}
+	var pack *Package
+	var firmware []byte
 	hasApp := false
-	for _, asset := range release.Assets {
-		hasApp = hasApp || strings.HasPrefix(asset.Name, "DRL-Pit-Crew")
-	}
-	for _, asset := range release.Assets {
-		if asset.Name != packageName {
+	for _, file := range release.Assets {
+		isFirmware, _ := path.Match(firmwareName, file.Name)
+		hasApp = hasApp || strings.HasPrefix(file.Name, "DRL-Pit-Crew")
+		if file.Name != packageName && !isFirmware {
 			continue
 		}
-		data, err := get(&http.Client{Timeout: 2 * time.Minute}, asset.URL)
+		data, err := file.get()
 		if err != nil {
 			return nil, err
 		}
-		if asset.Digest != "sha256:"+hashOf(data) {
-			return nil, errors.New("the download is damaged")
+		if isFirmware {
+			firmware = data
+		} else if pack, err = OpenPackage(data, release.Tag); err != nil {
+			return nil, err
 		}
-		pack, err := OpenPackage(data, release.Tag)
-		if err == nil {
-			pack.HasApp = hasApp
-		}
-		return pack, err
 	}
-	return nil, errors.New("the latest release has no " + packageName)
+	if pack == nil {
+		return nil, errors.New("the latest release has no " + packageName)
+	}
+	pack.HasApp, pack.Firmware = hasApp, firmware
+	return pack, nil
 }
