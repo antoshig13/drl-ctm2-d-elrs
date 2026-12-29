@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"drlapp/disk"
 	"drlapp/rxflash"
 )
 
@@ -43,7 +44,7 @@ func (test *receiverTest) backups() int {
 func TestFlashAndRestore(t *testing.T) {
 	test := newReceiverTest(t, rxflash.SimulatedDRL)
 	test.do("", "", "waiting") // the probe is not touched before the user opens this half
-	if state := test.do("open", "1", "waiting"); state.Probe != "" {
+	if state := test.do("open", "receiver", "waiting"); state.Probe != "" {
 		t.Error(state)
 	}
 	if state := test.do("", "", "ready"); state.Firmware.Kind != rxflash.FirmwareDRL {
@@ -69,9 +70,23 @@ func TestFlashAndRestore(t *testing.T) {
 	}
 }
 
+func TestNoSpaceForTheBackup(t *testing.T) {
+	test := newReceiverTest(t, rxflash.SimulatedDRL)
+	test.do("open", "receiver", "waiting")
+	test.do("", "", "ready")
+	stop := disk.Pretend(1000)
+	defer stop()
+	test.do("flash", "", "failed")
+	stop()
+	test.do("again", "", "waiting")
+	if state := test.do("", "", "ready"); state.Firmware.Kind != rxflash.FirmwareDRL {
+		t.Error("the receiver was changed:", state)
+	}
+}
+
 func TestUnknownFirmwareNeedsAnAnswer(t *testing.T) {
 	test := newReceiverTest(t, rxflash.SimulatedUnknown)
-	test.do("open", "1", "waiting")
+	test.do("open", "receiver", "waiting")
 	test.do("", "", "ready")
 	test.do("flash", "", "ready")
 	if test.backups() != 0 {
@@ -82,7 +97,7 @@ func TestUnknownFirmwareNeedsAnAnswer(t *testing.T) {
 
 func TestLockedChipNeedsAnAnswer(t *testing.T) {
 	test := newReceiverTest(t, rxflash.SimulatedLocked)
-	test.do("open", "1", "waiting")
+	test.do("open", "receiver", "waiting")
 	test.do("", "", "locked")
 	test.do("flash", "", "locked")
 	test.do("erase", "", "locked")
@@ -93,7 +108,7 @@ func TestProbesComeAndGo(t *testing.T) {
 	test := newReceiverTest(t, rxflash.SimulatedNoChip)
 	probe := test.probes[0]
 	test.probes = nil
-	test.do("open", "1", "waiting")
+	test.do("open", "receiver", "waiting")
 	test.do("", "", "waiting")
 	test.probes = []rxflash.ProbeInfo{probe}
 	test.do("", "", "connecting")
@@ -103,6 +118,6 @@ func TestProbesComeAndGo(t *testing.T) {
 	test.do("", "", "choose")
 	test.do("choose", "x", "choose")
 	test.do("choose", probe.ID, "connecting")
-	test.do("open", "0", "waiting")
+	test.do("open", "radio", "waiting")
 	test.do("", "", "waiting")
 }

@@ -17,7 +17,7 @@ func openWindow(address string) error {
 		if _, err := os.Stat(program); err != nil {
 			continue
 		}
-		window := exec.Command(program, "--app="+address, "--window-size=1060,720", "--no-first-run",
+		window := exec.Command(program, "--app="+address, "--window-size=900,720", "--no-first-run",
 			"--no-default-browser-check", "--user-data-dir="+filepath.Join(folder, title))
 		if window.Start() == nil {
 			go window.Wait()

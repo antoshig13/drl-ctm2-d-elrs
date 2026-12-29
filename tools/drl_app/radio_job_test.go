@@ -35,6 +35,8 @@ func TestRadiosAreInstalledOnce(t *testing.T) {
 	}
 	check("", "waiting")
 	connect("one", "tx16s")
+	check("", "found") // the receiver comes first
+	job.isOpen.Store(true)
 	if first := check("", "done"); first.Before != "" || len(first.Report.Written) == 0 {
 		t.Error(first)
 	}

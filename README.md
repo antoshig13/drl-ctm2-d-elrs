@@ -16,6 +16,7 @@ New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed
 - [What it does](#what-it-does)
 - [How the original system works](#how-the-original-system-works)
 - [What we built on top of it](#what-we-built-on-top-of-it)
+- [The easy way: DRL Pit Crew](#the-easy-way-drl-pit-crew)
 - [Set up the receiver](#set-up-the-receiver)
 - [Set up video control on the radio](#set-up-video-control-on-the-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
@@ -87,6 +88,21 @@ flowchart LR
     MOD <-- "ELRS, 915 MHz" --> RX["RX with<br>this firmware"]
     RX <-- "set_freq, rd_ld, ..." --> VTX["VTX"]
 ```
+
+## The easy way: DRL Pit Crew
+
+**DRL Pit Crew** is a Windows program that sets up both ends: first the receiver, then the radio. Each step can be skipped. It gets the latest release from this page, and shows it next to the version that you have.
+
+<p align="center"><img src="docs/images/pit-crew.png" alt="DRL Pit Crew has found the receiver and offers to back up and flash it" width="600"></p>
+
+> [!WARNING]
+> It is new, and **has not been tried with a real debug probe or a real radio yet**, only with simulated ones. The steps by hand below are proven.
+
+1. Read [First: put the arm switch on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) and [What you need](#what-you-need). Python and pyOCD are not needed.
+2. Download **DRL-Pit-Crew-windows.exe** from the [latest release](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/latest) and open it. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
+3. **Receiver:** connect a CMSIS-DAP probe, an ST-Link or a J-Link as the program shows. It checks the chip, saves the old firmware in `Documents\DRL Receiver Backups`, and only then flashes the new one. It can also put a saved firmware back.
+4. **Radio:** plug it in and choose **USB Storage (SD)** on its screen. The program copies the scripts and the pilots, and deletes older versions of the scripts. Your own pilots and other scripts stay. When the SD card has no room for the pictures of the pilots, it leaves them out.
+5. Go on with [Bind](#5-bind-it-to-your-transmitter) and [Set up Betaflight](#6-set-up-betaflight).
 
 ## Set up the receiver
 

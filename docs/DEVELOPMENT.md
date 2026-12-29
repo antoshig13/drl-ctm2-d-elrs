@@ -183,6 +183,22 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
     make -C tests race-deck                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 
+## DRL Pit Crew
+
+The program for the computer is in `tools/drl_app/`, in Go and without other libraries. Its window is a page that it serves to the same computer only, and shows with Edge or Chrome.
+
+| Part | What it does |
+|---|---|
+| `radio/` | finds the radio's SD card, copies the package, and deletes older versions |
+| `rxflash/` | talks to the debug probe, backs up and flashes the receiver |
+| `main.go`, `*_job.go`, `page.html` | the window |
+
+Build it for a release with `python tools/drl_app/build.py radio-sd-card.zip 1.4.0`, which also runs the tests. The zip and the newest `.hex` of `firmware/` are built in, for computers without internet.
+
+**For each release on GitHub**, attach `radio-sd-card.zip`, `elrs-rx-mk22-vX.Y.Z.hex` and `DRL-Pit-Crew-windows.exe` under these names. Programs that people have already then find the new release by themselves, as long as its tag has a higher number, such as `v1.5.0`.
+
+To see all the screens without hardware, run it with `-simulate drl` (or `reborn`, `locked`, `unknown`, `"no chip"`) and `-look-in <folder>`, where each folder inside stands for an SD card.
+
 ## Licence
 
 GPL-3.0, like ExpressLRS, see [`LICENSE`](../LICENSE). `device/` is from NXP (BSD-3-Clause),

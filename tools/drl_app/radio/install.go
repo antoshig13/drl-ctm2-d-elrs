@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"drlapp/disk"
 )
 
 // The record of what this program installed. The script on the radio skips names that start with a dot.
@@ -42,8 +44,9 @@ func InstalledVersion(card *Card, pack *Package) string {
 type Report struct {
 	Written []string `json:"written"`
 	Removed []string `json:"removed"`
-	Moved   []string `json:"moved"` // pilots, to where the script finds them
-	Kept    []string `json:"kept"`  // the person's own files that were in the way
+	Moved   []string `json:"moved"`  // pilots, to where the script finds them
+	Kept    []string `json:"kept"`   // the person's own files that were in the way
+	NoRoom  []string `json:"noRoom"` // pilots without their pictures
 }
 
 // IsEmpty says that everything was up to date already.
@@ -63,11 +66,15 @@ var (
 // Where the folder of the pilots ended up when it was copied by hand.
 var wrongPlaces = []string{"RACEDECK", "SCRIPTS/TOOLS/RACEDECK", "SCRIPTS/SCRIPTS/RACEDECK", pilotsFolder + "/RACEDECK"}
 
+var noPicture = hashOf(nil)
+
 type installer struct {
 	root   string
 	pack   *Package
 	record Record // from the last time
 	report Report
+
+	withoutPictures bool
 
 	progress func(name string, done, total int)
 }
@@ -79,12 +86,72 @@ func Install(card *Card, pack *Package, progress func(name string, done, total i
 	if in.record.Version != "" && compareVersions(in.record.Version, pack.Version) > 0 {
 		return nil, ErrNewer
 	}
+	if err := in.makeItFit(); err != nil {
+		return nil, err // before anything is changed
+	}
 	for _, step := range []func() error{in.rescuePilots, in.writeFiles, in.removeOldScripts, in.removeOldPictures, in.writeRecord} {
 		if err := step(); err != nil {
 			return &in.report, err
 		}
 	}
 	return &in.report, nil
+}
+
+// spaceNeeded is a little more than it takes: new files are complete before old ones are deleted, and SD cards
+// give each file and folder whole blocks.
+func (in *installer) spaceNeeded() (size uint64) {
+	const block = 32 << 10
+	for name, content := range in.pack.files {
+		if in.withoutPictures && isPilot(name) {
+			content = nil
+		}
+		if hash := in.hash(name); hash != hashOf(content) && !(in.withoutPictures && isPilot(name) && hash != "") {
+			size += (uint64(len(content))/block + 2) * block
+		}
+	}
+	return size
+}
+
+// makeItFit leaves the pictures of our pilots out when the SD card has no room for them. If the scripts still don't
+// fit, our pictures that are on it already have to go too. The person's own pictures are never touched.
+//
+// An empty file takes the place of each picture: DRL Race Deck lists the pilot by the name of the file, and
+// shows the colors when there is no picture in it.
+func (in *installer) makeItFit() error {
+	if disk.Check(in.root, in.spaceNeeded()) == nil {
+		return nil
+	}
+	in.withoutPictures = true
+	needed := in.spaceNeeded()
+	err := disk.Check(in.root, needed)
+	var full *disk.FullError
+	if !errors.As(err, &full) {
+		return err
+	}
+	var ours []string
+	size := uint64(0)
+	for name, content := range in.pack.files {
+		if hash := in.hash(name); isPilot(name) && hash != "" && (hash == hashOf(content) || in.isUntouched(name)) {
+			ours = append(ours, name)
+			if info, err := os.Stat(in.path(name)); err == nil {
+				size += uint64(info.Size())
+			}
+		}
+	}
+	if full.Free+size < needed {
+		return err
+	}
+	for _, name := range ours {
+		if err := os.Truncate(in.path(name), 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isPilot(name string) bool {
+	_, ok := pictureAt(strings.TrimPrefix(name, pilotsFolder+"/"))
+	return ok
 }
 
 func (in *installer) path(name string) string {
@@ -99,10 +166,10 @@ func (in *installer) hash(name string) string {
 	return hashOf(data)
 }
 
-// isUntouched says whether this is still the file that this program put there.
+// isUntouched says whether this is still the file that this program put there, or a pilot without a picture.
 func (in *installer) isUntouched(name string) bool {
-	hash := in.record.Files[name]
-	return hash != "" && hash == in.hash(name)
+	hash := in.hash(name)
+	return hash != "" && (hash == in.record.Files[name] || hash == noPicture && isPilot(name))
 }
 
 func (in *installer) readRecord() {
@@ -292,6 +359,13 @@ func (in *installer) writeFiles() error {
 				in.report.Kept = append(in.report.Kept, keep)
 				continue
 			}
+		}
+		if in.withoutPictures && isPilot(name) {
+			if hash := in.hash(name); hash != "" && hash != noPicture {
+				continue // the picture that is there can stay
+			}
+			in.report.NoRoom = append(in.report.NoRoom, name)
+			content = nil
 		}
 		if in.hash(name) == hashOf(content) {
 			continue

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"drlapp/disk"
 	"drlapp/rxflash"
 )
 
@@ -29,6 +31,8 @@ type ReceiverState struct {
 	Restored bool                `json:"restored"`
 	Problem  string              `json:"problem"`
 }
+
+const backupSpace = 2 << 20 // a backup has 512 KB
 
 type command struct{ name, argument string }
 
@@ -88,7 +92,7 @@ func (job *receiverJob) handle(next command) {
 	step := job.state.Step
 	switch {
 	case next.name == "open":
-		job.isOpen = next.argument == "1"
+		job.isOpen = next.argument == "receiver"
 		if !job.isOpen && step != "done" && step != "failed" {
 			job.disconnect(ReceiverState{Step: "waiting"})
 		}
@@ -242,6 +246,10 @@ func (job *receiverJob) progress(step string, done, total int) {
 // work backs up, and then writes. Nothing is written without a backup.
 func (job *receiverJob) work(write func(image *rxflash.Image) error, isRestore bool) {
 	job.app.work(func() {
+		if err := disk.Check(job.folder, backupSpace); err != nil {
+			job.fail(fmt.Errorf("there is not enough space on this computer for the backup: %w. Nothing was changed", err))
+			return
+		}
 		backup, err := job.receiver.Backup(job.folder, job.progress)
 		if err != nil {
 			job.fail(err)

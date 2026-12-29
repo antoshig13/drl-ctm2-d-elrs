@@ -5,7 +5,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -31,6 +31,8 @@ var (
 	builtInFirmware []byte
 	//go:embed package/swd-pinout.jpg
 	wiring []byte
+	//go:embed fonts/*.woff2
+	fonts embed.FS
 	//go:embed page.html
 	page []byte
 )
@@ -141,7 +143,7 @@ func (a *app) servePage(answer http.ResponseWriter, request *http.Request) {
 	answer.Header().Set("Cache-Control", "no-store")
 	answer.Header().Set("Referrer-Policy", "no-referrer")
 	answer.Header().Set("Content-Security-Policy",
-		"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+		"default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
 	answer.Write(page)
 }
 
@@ -252,8 +254,13 @@ func main() {
 	routes.HandleFunc("/state", a.serveState)
 	routes.HandleFunc("/name", func(answer http.ResponseWriter, _ *http.Request) { fmt.Fprint(answer, title) })
 	routes.HandleFunc("/radio/install", a.action(radios.choose))
+	routes.HandleFunc("/open", a.action(func(half string) {
+		radios.isOpen.Store(half == "radio")
+		receivers.send("open")(half)
+	}))
+	routes.Handle("/fonts/", http.FileServer(http.FS(fonts)))
 	routes.HandleFunc("/wiring.jpg", a.serveWiring)
-	for _, name := range []string{"open", "choose", "flash", "restore", "erase", "again"} {
+	for _, name := range []string{"choose", "flash", "restore", "erase", "again"} {
 		routes.HandleFunc("/receiver/"+name, a.action(receivers.send(name)))
 	}
 	routes.HandleFunc("/releases", a.action(func(string) { openInUsualBrowser(releases) }))

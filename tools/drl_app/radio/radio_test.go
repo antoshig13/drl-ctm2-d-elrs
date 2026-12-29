@@ -3,6 +3,7 @@ package radio
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"drlapp/disk"
 )
 
 const (
@@ -217,6 +220,53 @@ func TestInstalledVersion(t *testing.T) {
 	check("1.5.0")
 	put(t, card.Root, map[string]string{tools + "racedeck.lua": "copied by hand"})
 	check("older")
+}
+
+func TestNotEnoughSpace(t *testing.T) {
+	card := newCard(t, map[string]string{tools + "ctmvtx.lua": "x", "RACEDECK/2026/54 Red-Blue/Me.png": "me"})
+	before, pack := contents(card), newPackage(t, "1.4.0", nil)
+	stop := disk.Pretend(100_000)
+	defer stop()
+	_, err := Install(card, pack, func(string, int, int) {})
+	var full *disk.FullError
+	if !errors.As(err, &full) || !reflect.DeepEqual(before, contents(card)) {
+		t.Error("something was changed, or the wrong error:", err)
+	}
+	stop()
+	mustInstall(t, card, pack)
+	defer disk.Pretend(0)()
+	mustInstall(t, card, pack) // nothing to copy, so a full card is fine
+}
+
+func TestPilotsWithoutPictures(t *testing.T) {
+	mine := map[string]string{pilots + "2026/54 Red-Blue/Me.png": "me"}
+	big := map[string]string{pilots + "2025/03 Red/ChrisM.png": strings.Repeat("c", 300_000)}
+	empty := map[string]string{pilots + "2025/03 Red/ChrisM.png": "", pilots + "2025/20 Blue/Headsup.png": ""}
+	check := func(card *Card, report *Report) {
+		t.Helper()
+		files := contents(card)
+		for name := range empty {
+			if content, exists := files[name]; !exists || content != "" {
+				t.Errorf("%s: %q", name, content)
+			}
+		}
+		if len(report.NoRoom) != 2 || files[tools+"racedeck.lua"] == "" || files[pilots+"2026/54 Red-Blue/Me.png"] != "me" {
+			t.Error(report)
+		}
+	}
+	card, pack := newCard(t, mine), newPackage(t, "1.4.0", big)
+	stop := disk.Pretend(500_000)
+	defer func() { stop() }()
+	check(card, mustInstall(t, card, pack))
+	stop()
+	mustInstall(t, card, pack) // there is room now, so the pictures come back
+	expect(t, card, pack, mine)
+
+	// A new version of the scripts only fits when our pictures go.
+	stop = disk.Pretend(200_000)
+	pack = newPackage(t, "1.5.0", map[string]string{pilots + "2025/03 Red/ChrisM.png": big[pilots+"2025/03 Red/ChrisM.png"],
+		tools + "pitstop.lua": strings.Repeat("p", 150_000)})
+	check(card, mustInstall(t, card, pack))
 }
 
 func TestOwnPilotsStay(t *testing.T) {

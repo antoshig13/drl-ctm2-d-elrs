@@ -3,14 +3,16 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
+	"drlapp/disk"
 	"drlapp/radio"
 )
 
 // RadioState is the radio's half of the window.
 type RadioState struct {
-	Step    string        `json:"step"` // waiting, choose, installing, done or failed
+	Step    string        `json:"step"` // waiting, found, choose, installing, done or failed
 	Name    string        `json:"name"`
 	Place   string        `json:"place"` // the drive
 	EdgeTX  string        `json:"edgetx"`
@@ -34,6 +36,7 @@ type radioJob struct {
 	app     *app
 	place   string
 	chosen  chan string
+	isOpen  atomic.Bool     // the window shows this half. Until then, nothing is installed
 	handled map[string]bool // the drives that are finished, until they are gone
 	last    time.Time       // of the last installation that changed something
 }
@@ -96,6 +99,8 @@ func (job *radioJob) look(chosen string) {
 		}
 	}
 	switch {
+	case len(waiting) > 0 && !job.isOpen.Load():
+		job.app.change(func(state *State) { state.Radio = RadioState{Step: "found", Name: waiting[0].Name()} })
 	case len(waiting) == 1 && len(cards) == 1:
 		job.install(waiting[0], false)
 	case len(waiting) > 0:
@@ -139,7 +144,11 @@ func (job *radioJob) install(card *radio.Card, isAsked bool) {
 				finish(func(state *RadioState) { state.File, state.Done, state.Total = name, done, total })
 			}
 		})
+		var full *disk.FullError
 		switch {
+		case errors.As(err, &full):
+			fail("There is not enough space on the radio's SD card: " + full.Error() + ". Nothing was changed. " +
+				"The scripts don't fit even without the pilots' pictures. Delete something you don't need, such as old files in LOGS or SCREENSHOTS, then try again.")
 		case errors.Is(err, radio.ErrNewer):
 			fail("The radio already has a newer version than " + pack.Version + ". Nothing was changed. " +
 				"Connect this computer to the internet to get the latest one.")
