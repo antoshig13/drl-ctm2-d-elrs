@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>DRL Pit Crew</title>
+<style>
+  :root { --black: #0a0a0c; --stripe: #3a3b40; --red: #d0122c; --dark-red: #8c0a1c; --carbon: #2e3037;
+          --green: #2ee050; --cyan: #00c8ff; --yellow: #ffd23c; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--black); color: #fff; font: 16px/1.45 "Segoe UI", system-ui, "DejaVu Sans", sans-serif;
+         display: grid; grid-template-rows: 60px 1fr 56px; min-width: 760px; min-height: 520px; overflow: hidden; }
+  .stripe, .red { position: absolute; inset: 0 0 56px; z-index: -1; clip-path: polygon(58% 0, 100% 0, 100% 100%, 49% 100%);
+                  background: linear-gradient(var(--dark-red) 60px, var(--red) 60px); }
+  .stripe { left: -56px; background: var(--stripe); }
+  header { display: flex; align-items: stretch; justify-content: space-between; }
+  h1 { font-size: 24px; font-weight: 700; padding-left: 58px; line-height: 60px; position: relative; }
+  h1::before { content: ""; position: absolute; left: 18px; top: 18px; border: 12px solid transparent;
+               border-right: 24px solid var(--red); border-left: 0; }
+  .release { padding-right: 20px; display: flex; align-items: center; }
+  main { display: grid; grid-template-columns: 50% 50%; min-height: 0; }
+  .course { position: relative; min-width: 0; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .panel { min-height: 0; padding: 18px 20px 18px 17%; display: flex; flex-direction: column; gap: 14px; }
+  nav { display: flex; gap: 8px; }
+  button { font: inherit; font-weight: 600; color: #fff; background: none; border: 0; padding: 11px 24px; cursor: pointer;
+           position: relative; isolation: isolate; }
+  button::before { content: ""; position: absolute; inset: 0 5px; transform: skewX(-12deg); background: var(--carbon); z-index: -1; }
+  nav button { flex: 1; }
+  button[aria-selected=true]::before, button:focus-visible::before { outline: 3px solid #fff; }
+  button:focus-visible { outline: 0; }
+  button:hover::before { background: #41444d; }
+  button.go { color: #06210c; }
+  button.go::before, button.go:hover::before { background: var(--green); }
+  section { background: var(--black); flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; }
+  h2 { font-size: 22px; line-height: 1.25; margin-bottom: 12px; }
+  h2.good { color: var(--green); }
+  h3 { font-size: 15px; margin: 16px 0 4px; color: #c9cbd2; font-weight: 600; }
+  p + p, ol + p, p + button, .choices { margin-top: 12px; }
+  ol { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }
+  ol li { counter-increment: step; padding-left: 46px; position: relative; min-height: 30px; }
+  ol li::before { content: counter(step); position: absolute; left: 2px; top: -1px; width: 28px; text-align: center;
+                  font-weight: 700; background: var(--red); transform: skewX(-12deg); }
+  ul { padding: 0; list-style: none; font-size: 14px; }
+  ul li { overflow-wrap: anywhere; padding: 2px 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 18px; margin-bottom: 14px; }
+  dt { color: #c9cbd2; }
+  dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .release button { padding: 6px 20px; margin-left: 14px; }
+  .soft { color: #c9cbd2; }
+  .choices { display: grid; gap: 10px; }
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 20px 0 58px; position: relative; }
+  footer::before { content: ""; position: absolute; left: 22px; top: 17px; border: 11px solid transparent;
+                   border-left: 21px solid var(--red); border-right: 0; }
+  [hidden] { display: none !important; }
+</style>
+
+<div class="stripe"></div><div class="red"></div>
+<header>
+  <h1>DRL Pit Crew</h1>
+  <div class="release" id="release"></div>
+</header>
+<main>
+  <div class="course"><canvas id="course" role="img" aria-label="A drone flies through gates as the work goes on"></canvas></div>
+  <div class="panel">
+    <nav role="tablist">
+      <button role="tab" id="radio-tab">Radio</button>
+      <button role="tab" id="receiver-tab">Receiver</button>
+    </nav>
+    <section id="content" aria-live="polite"></section>
+  </div>
+</main>
+<footer><span id="status" role="status"></span><span id="hint"></span></footer>
+
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("token");
+const get = id => document.getElementById(id);
+let state = null, tab = "radio", isLost = false;
+
+// Text from the SD card and the chip only ever becomes text, never HTML.
+function make(tag, content, properties = {}) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...[content].flat().filter(part => part !== null && part !== undefined));
+  return element;
+}
+const act = (path, argument = "") =>
+  fetch(`${path}?argument=${encodeURIComponent(argument)}`, { method: "POST", headers: { "X-Token": token } });
+const steps = texts => make("ol", texts.map(text => make("li", text)));
+const button = (text, action, className = "") => make("button", text, { onclick: action, className });
+const nameOf = path => path.split("/").pop();
+// The files of a package, short: the pilots only by their names.
+function packed(paths) {
+  const pilots = (paths ?? []).filter(path => /^SCRIPTS\/RACEDECK\/.+\//.test(path));
+  const others = (paths ?? []).filter(path => !pilots.includes(path)).map(nameOf);
+  return pilots.length ? [...others, `Pilots: ${pilots.map(path => nameOf(path).replace(/\.\w+$/, "")).join(", ")}`] : others;
+}
+const list = (title, names) => !names?.length ? [] :
+  [make("h3", title), make("ul", names.map(name => make("li", name)))];
+
+// What was on the device, and what the latest release has.
+const versions = (before, latest) => make("dl", [
+  make("dt", "Was on it"), make("dd", !before ? "Nothing" : before === "older" ? "An older version" : before),
+  make("dt", "Latest release"), make("dd", latest)]);
+
+// Each view is what to show: the panel, the status line at the bottom, and how far the drone is.
+function radioView({ radio, release }) {
+  const again = () => act("/radio/install", radio.place);
+  switch (radio.step) {
+    case "choose":
+      return { status: "Choose a radio", progress: 0, panel: [make("h2", "Which radio?"),
+        make("div", radio.choices.map(({ name, place }) =>
+          button(`${name}, drive ${place}`, () => act("/radio/install", place))), { className: "choices" })] };
+    case "installing":
+      return { status: "Installing", hint: "Don't unplug the radio", progress: radio.done / (radio.total || 1),
+        panel: [make("h2", `Installing on your ${radio.name}`), versions(radio.before, release.version), make("p", nameOf(radio.file), { className: "soft" })] };
+    case "done": {
+      const { written, removed, moved, kept } = radio.report;
+      const isNew = written || removed || moved;
+      return { status: "Done", hint: radio.ejected ? "You can unplug the radio" : "Eject the drive first", progress: 1, isThrough: true,
+        panel: [make("h2", isNew ? `Your ${radio.name} is ready` : `Your ${radio.name} was up to date already`, { className: "good" }),
+          versions(radio.before, release.version),
+          radio.ejected ? null : make("p", `Eject the drive ${radio.place} on this computer, then unplug the radio.`),
+          make("p", ["On the radio, open ", make("b", "SYS > Tools > DRL Race Deck"), "."]),
+          ...list("Older versions deleted", removed?.map(nameOf)), ...list("Pilots moved to the right folder", moved),
+          ...list("Your own files, left as they are", kept), ...list("Copied", packed(written))] };
+    }
+    case "failed":
+      return { status: "Not installed", progress: 0,
+        panel: [make("h2", "That didn't work"), make("p", radio.problem), button("Try again", again)] };
+    default:
+      return { status: release.version ? "Waiting for the radio" : "Looking for the latest version", progress: 0,
+        panel: [make("h2", "Connect your radio"), steps([
+          "Switch the radio on.",
+          "Plug a USB cable into the radio and this computer.",
+          "On the radio's screen, choose USB Storage (SD)."]),
+          make("p", "The rest happens by itself: the scripts and pilots are copied, and older versions are deleted. Your own pilots and other scripts stay."),
+          make("p", "Nothing happens? Some USB cables only charge, so try another one.", { className: "soft" })] };
+  }
+}
+
+function receiverView() {
+  return { status: "Not in this version yet", progress: 0, panel: [make("h2", "Receiver")] };
+}
+
+let shown = "", view = { progress: 0 };
+function show() {
+  if (!state) return;
+  view = isLost ? { status: "Closed", progress: 0, panel: [make("h2", "The program was closed"),
+                    make("p", "Close this window, and start DRL Pit Crew again.")] }
+                : tab === "radio" ? radioView(state) : receiverView(state);
+  const { version, note, newApp } = state.release;
+  const headline = [version ? `Latest release ${version}` : "Looking for updates", newApp ? "app" : ""].join("|");
+  if (get("release").dataset.shown !== headline) {
+    get("release").dataset.shown = headline;
+    get("release").replaceChildren(headline.split("|")[0], ...newApp ? [button("Get the new app", () => act("/releases"))] : []);
+  }
+  get("status").textContent = view.status;
+  get("hint").textContent = view.hint ?? (note && !isLost ? note : "");
+  for (const name of ["radio", "receiver"]) get(`${name}-tab`).setAttribute("aria-selected", name === tab);
+  const panel = make("div", view.panel);
+  if (panel.innerHTML !== shown) { // or a button would lose the focus
+    shown = panel.innerHTML;
+    get("content").replaceChildren(...panel.childNodes);
+  }
+}
+for (const name of ["radio", "receiver"]) get(`${name}-tab`).onclick = () => { tab = name; show(); };
+
+const events = new EventSource(`/state?token=${token}`);
+events.onmessage = event => { isLost = false; state = JSON.parse(event.data); show(); };
+events.onerror = () => { isLost = true; show(); };
+
+// ---------------------------------------------------------------- the course of DRL OTA Pit Stop
+
+const [RED, WHITE, CYAN, MAGENTA, GREEN, YELLOW, BLACK, STRIPE] =
+  ["#d0122c", "#fff", "#00c8ff", "#d010e0", "#2ee050", "#d0b010", "#000", "#3a3b40"];
+const COURSE = [ // x, y, and for a gate its corners, size and two colors
+  [24, 210], [84, 196, 4, 25, RED, WHITE], [158, 212], [214, 168, 5, 23, MAGENTA, MAGENTA], [158, 126],
+  [88, 134, 4, 25, CYAN, WHITE], [42, 100], [88, 62, 5, 23, GREEN, GREEN], [168, 72], [240, 62, 4, 25, RED, YELLOW],
+  [306, 100], [300, 172, 5, 23, YELLOW, YELLOW], [350, 212], [404, 190], [424, 132, 6, 36, WHITE, BLACK]];
+const STEPS = 10;
+const track = [];
+for (let i = 0; i < COURSE.length - 1; i++) {
+  const [a, b, c, d] = [Math.max(i - 1, 0), i, i + 1, Math.min(i + 2, COURSE.length - 1)].map(at => COURSE[at]);
+  for (let step = 0; step < STEPS; step++) {
+    const t = step / STEPS;
+    track.push([0, 1].map(k => b[k] + t / 2 * (c[k] - a[k] + t * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]
+      + t * (3 * b[k] - a[k] - 3 * c[k] + d[k])))));
+  }
+}
+track.push(COURSE.at(-1).slice(0, 2));
+
+const canvas = get("course"), pen = canvas.getContext("2d");
+function shape(points, color) {
+  pen.fillStyle = color;
+  pen.beginPath();
+  points.forEach(([x, y]) => pen.lineTo(x, y));
+  pen.fill();
+}
+function drawRing(x, y, corners, outer, inner, pieces, colors) {
+  const turn = corners === 4 ? Math.PI / 4 : corners === 5 ? -Math.PI / 2 : 0;
+  for (let corner = 0; corner < corners; corner++) {
+    const [from, to] = [corner, corner + 1].map(n => turn + n * 2 * Math.PI / corners);
+    const at = (part, size) => [x + size * (Math.cos(from) + (Math.cos(to) - Math.cos(from)) * part),
+                                y + size * (Math.sin(from) + (Math.sin(to) - Math.sin(from)) * part)];
+    for (let piece = 0; piece < pieces; piece++) {
+      const [a, b] = [piece / pieces, (piece + 1) / pieces];
+      shape([at(a, outer), at(b, outer), at(b, inner), at(a, inner)], colors[(corner * pieces + piece) % 2]);
+    }
+  }
+}
+function drawGate([x, y, corners, size, first, second], isPassed) {
+  if (corners === 6) {
+    drawRing(x, y, 6, size, size - 6, 2, [first, second]);
+    drawRing(x, y, 6, size - 6, size - 12, 2, [second, first]);
+    size -= 6;
+  } else {
+    drawRing(x, y, corners, size, size - 7, corners === 4 ? 3 : 1, [first, second]);
+  }
+  if (isPassed) {
+    const light = corners === 6 ? GREEN : WHITE;
+    drawRing(x, y, corners, size - 7, size - 10, 1, [light, light]);
+  }
+}
+function drawDrone(x, y, heading, light) {
+  pen.save();
+  pen.translate(x, y);
+  pen.rotate(heading);
+  pen.strokeStyle = WHITE;
+  pen.lineWidth = 1.2;
+  for (let arm = 0; arm < 4; arm++) {
+    pen.save();
+    pen.rotate(Math.PI / 4 + arm * Math.PI / 2);
+    shape([[0, -2], [13, -2], [13, 2], [0, 2]], light);
+    pen.beginPath();
+    pen.arc(14, 0, 6, 0, 7);
+    pen.stroke();
+    pen.restore();
+  }
+  shape([[10, -4], [10, 4], [-9, 4], [-9, -4]], WHITE);
+  pen.fillStyle = RED;
+  pen.beginPath();
+  pen.arc(9, 0, 2, 0, 7);
+  pen.fill();
+  pen.restore();
+}
+
+let flown = 0, isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches, before = 0;
+function draw(now) {
+  const passed = Math.min(now - before, 100) / 1000;
+  before = now;
+  // Copying takes a second or two, but the drone still takes the whole course.
+  flown = view.progress < flown ? view.progress : isCalm ? view.progress : Math.min(view.progress, flown + passed / 2.5);
+  const [width, height] = [canvas.clientWidth, canvas.clientHeight].map(size => Math.round(size * devicePixelRatio));
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  const scale = Math.min(width / 478, height / 220);
+  pen.setTransform(scale, 0, 0, scale, (width - 478 * scale) / 2 + 6 * scale, (height - 220 * scale) / 2 - 30 * scale);
+  pen.clearRect(-1000, -1000, 3000, 3000);
+
+  const isThrough = view.isThrough && flown === 1;
+  const position = flown * (track.length - 1), index = Math.min(Math.floor(position), track.length - 2);
+  const [here, ahead] = [track[index], track[index + 1]], part = position - index;
+  for (let i = 0; i < track.length; i += 3) {
+    pen.fillStyle = i < position ? CYAN : STRIPE;
+    pen.fillRect(track[i][0] - 1.5, track[i][1] - 1.5, 3, 3);
+  }
+  COURSE.forEach((gate, i) => {
+    if (gate[2]) drawGate(gate, position > i * STEPS + 1 || isThrough && i === COURSE.length - 1);
+  });
+  const hover = isCalm || flown > 0 ? 0 : Math.sin(now / 500) * 1.5;
+  drawDrone(here[0] + (ahead[0] - here[0]) * part, here[1] + (ahead[1] - here[1]) * part + hover,
+    Math.atan2(ahead[1] - here[1], ahead[0] - here[0]), isThrough ? GREEN : CYAN);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
