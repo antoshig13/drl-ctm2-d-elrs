@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 const (
@@ -26,7 +27,24 @@ var stLinks = map[string]string{
 }
 
 // Opening every device each second would disturb it, so what was found is remembered.
-var knownNames = map[string]string{}
+var knownNames = map[string]knownName{}
+
+type knownName struct {
+	name string
+	at   time.Time
+}
+
+// A device without a name can be one whose driver is not ready yet.
+const retryNameless = 10 * time.Second
+
+func nameOf(path string, ask func(path string) string) string {
+	known, isKnown := knownNames[path]
+	if !isKnown || known.name == "" && time.Since(known.at) > retryNameless {
+		known = knownName{ask(path), time.Now()}
+		knownNames[path] = known
+	}
+	return known.name
+}
 
 func findProbes() ([]ProbeInfo, error) {
 	devices, err := listUsbDevices()
@@ -68,11 +86,7 @@ func findProbes() ([]ProbeInfo, error) {
 			continue
 		}
 		for _, path := range device.paths {
-			name, isKnown := knownNames[path]
-			if !isKnown {
-				name = bulkInterfaceName(path)
-				knownNames[path] = name
-			}
+			name := nameOf(path, bulkInterfaceName)
 			if strings.Contains(name, "CMSIS-DAP") {
 				hasBulk[usbNumber(id)] = true
 				probes = append(probes, ProbeInfo{ID: path, Name: name, Kind: KindCmsisDap,
@@ -90,11 +104,7 @@ func findProbes() ([]ProbeInfo, error) {
 		return nil, err
 	}
 	for _, path := range paths {
-		name, isKnown := knownNames[path]
-		if !isKnown {
-			name = hidName(path)
-			knownNames[path] = name
-		}
+		name := nameOf(path, hidName)
 		if strings.Contains(name, "CMSIS-DAP") && !hasBulk[usbNumber(strings.ToUpper(path))] {
 			probes = append(probes, ProbeInfo{ID: path, Name: name, Kind: KindCmsisDap,
 				open: func() (usbPort, error) { return openHid(path) }})
