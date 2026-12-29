@@ -15,7 +15,7 @@ Keep the VTX cool, for example with a fan.
 
 1. If the VTX never answers, unplug everything and check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11.
-2. Flash the firmware as described in the [README](../README.md). The binding is kept, unless the chip was locked and had to be erased.
+2. Flash the firmware as described in the [README](../README.md#install). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and don't fly.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.

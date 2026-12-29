@@ -1,6 +1,6 @@
 # Building and changing the firmware
 
-To only flash the receiver, see the [flashing guide](../README.md).
+To only flash the receiver, see [Install](../README.md#install).
 
 Firmware that turns the receiver board (NXP MK22FN512CAP12 + Semtech SX1262) into
 an ExpressLRS 4.x receiver. It speaks CRSF or SBUS to the flight controller and can

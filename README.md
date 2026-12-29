@@ -16,14 +16,13 @@ New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed
 - [What it does](#what-it-does)
 - [How the original system works](#how-the-original-system-works)
 - [What we built on top of it](#what-we-built-on-top-of-it)
-- [The easy way: DRL Pit Crew](#the-easy-way-drl-pit-crew)
-- [Set up the receiver](#set-up-the-receiver)
-- [Set up video control on the radio](#set-up-video-control-on-the-radio)
+- [Install](#install)
+- [Update](#update)
+  - [Update the receiver from your radio](#update-the-receiver-from-your-radio)
 - [Change channel, power, and on or off](#change-channel-power-and-on-or-off)
 - [Choose your pilot and change the LEDs](#choose-your-pilot-and-change-the-leds)
   - [Add a season or a pilot](#add-a-season-or-a-pilot)
   - [Pattern guide](#pattern-guide)
-- [Update the receiver from your radio](#update-the-receiver-from-your-radio)
 - [If something does not work](#if-something-does-not-work)
 - [More documentation](#more-documentation)
 
@@ -35,6 +34,7 @@ New firmware for the receiver of the **DRL Racer4** drone. It turns DRL's closed
 - **Current frequency:** the script shows what the VTX is on when you open it.
 - **FC board:** speaks DRL's *Dan* protocol with the second processor there, so status and battery voltage still work.
 - **LEDs and pilot mode:** choose your pilot or any of DRL's 71 built-in colors in the same script.
+- **One program to install it all:** [DRL Pit Crew](#install) for Windows sets up the receiver and the radio, and finds new releases.
 - **Updates over the air:** with **DRL OTA Pit Stop**, a second script for the radio.
 - **Safety:** nothing about the video or the LEDs can be changed while the drone is armed.
 
@@ -78,7 +78,7 @@ Things that are good to know:
 | Video power | always the same level | P1, P2 and P3 |
 | Video control | only by DRL's own system | from an EdgeTX radio, with an answer from the VTX for every change |
 | After a power cycle | | channel, power, and on or off are saved in the receiver and sent again |
-| Updates | | over SWD, or over the air |
+| Updates | | with DRL Pit Crew, or over the air |
 
 A change on the radio takes this way, and the button only turns green when the VTX has confirmed it:
 
@@ -89,22 +89,14 @@ flowchart LR
     RX <-- "set_freq, rd_ld, ..." --> VTX["VTX"]
 ```
 
-## The easy way: DRL Pit Crew
+## Install
 
-**DRL Pit Crew** is a Windows program that sets up both ends: first the receiver, then the radio. Each step can be skipped. It gets the latest release from this page, and shows it next to the version that you have.
+**DRL Pit Crew**, a program for Windows, installs everything: the firmware on the receiver, then the scripts on the radio. It gets the latest release from this page, and shows it next to the version that you have.
 
 <p align="center"><img src="docs/images/pit-crew.png" alt="DRL Pit Crew has found the receiver and offers to back up and flash it" width="600"></p>
 
 > [!WARNING]
-> It is new, and **has not been tried with a real debug probe or a real radio yet**, only with simulated ones. The steps by hand below are proven.
-
-1. Read [First: put the arm switch on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) and [What you need](#what-you-need). Python and pyOCD are not needed.
-2. Download **DRL-Pit-Crew-windows.exe** from the [latest release](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/latest) and open it. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
-3. **Receiver:** connect a CMSIS-DAP probe, an ST-Link or a J-Link as the program shows. It checks the chip, saves the old firmware in `Documents\DRL Receiver Backups`, and only then flashes the new one. It can also put a saved firmware back.
-4. **Radio:** plug it in and choose **USB Storage (SD)** on its screen. The program copies the scripts and the pilots, and deletes older versions of the scripts. Your own pilots and other scripts stay. When the SD card has no room for the pictures of the pilots, it leaves them out.
-5. Go on with [Bind](#5-bind-it-to-your-transmitter) and [Set up Betaflight](#6-set-up-betaflight).
-
-## Set up the receiver
+> The program is new. It has only been tested with a simulated receiver, probe and radio, **not with real ones yet**. The [steps by hand](docs/MANUAL_INSTALL.md) have been used on a real drone. They are also the way for **Mac and Linux**.
 
 ### First: put the arm switch on channel 5 (AUX1)
 
@@ -114,79 +106,48 @@ flowchart LR
 > - **Arm switch on another channel:** the drone can fly while the receiver thinks it is disarmed. Then nothing stops you from switching the video off or changing its channel **in flight**, and the EC is told the wrong state.
 > - **Something else on channel 5:** the receiver takes that switch for the arm switch. While it is up, video and LED changes are refused, even on the bench.
 >
-> Set it in both places: channel 5 in the radio's **Mixes**, and **AUX 1** for **ARM** in Betaflight's **Modes** tab, with the high end of the range as armed. [Check it](#7-test-before-you-fly) before you fly.
-
-> ⚠️ **Take the propellers off** and leave them off until you have finished every test. Flashing erases the original DRL firmware, and this project does not include a copy of it.
+> Set it in both places: channel 5 in the radio's **Mixes**, and **AUX 1** for **ARM** in Betaflight's **Modes** tab, with the high end of the range as armed. [Check it](#6-test-before-you-fly) before you fly.
 
 ### What you need
 
 - **Receiver:** the DRL CTM2-D board (from the DRL Racer4) with an NXP **MK22FN512CAP12** chip and a Semtech **SX1262** radio. Don't flash any other board, because the wiring will differ.
 - **Transmitter:** a 900 MHz module with **ELRS 4.x**, set to **FCC915**. ELRS 3.x and 2.4 GHz modules won't connect. Only transmit on 915 MHz where it is allowed.
-- **Radio:** any EdgeTX radio for flying. The video script needs a color screen and EdgeTX 2.6 or newer. It fits itself to the size of the screen, also an upright one. Only the RadioMaster TX16S with 480 x 272 pixels has been tested for real, other sizes only on a computer.
-- **Debug probe:** an SWD probe that pyOCD supports, such as a CMSIS-DAP probe, ST-Link or J-Link.
+- **Radio:** any EdgeTX radio for flying. The scripts need a color screen and EdgeTX 2.6 or newer. They fit themselves to the size of the screen, also an upright one. Only the RadioMaster TX16S with 480 x 272 pixels has been tested for real, other sizes only on a computer.
+- **Debug probe:** a CMSIS-DAP probe, an ST-Link or a J-Link, for the first flash of the receiver. An ST-Link needs ST's driver (STSW-LINK009), and a J-Link needs SEGGER's software.
 - **Drone battery:** the board is powered from the drone while you flash it.
-- **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
+- **Computer:** Windows, and a USB cable for the radio that also carries data.
 
-The firmware is **[elrs-rx-mk22-v1.4.0.hex](firmware/elrs-rx-mk22-v1.4.0.hex)**.
+### 1. Open DRL Pit Crew
 
-### 1. Install pyOCD
+Download **DRL-Pit-Crew-windows.exe** from the [latest release](https://github.com/antoshig13/drl-ctm2-d-elrs/releases/latest) and open it. There is nothing to install. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
 
-```
-python -m pip install pyocd
-```
+Release 1.4.0 does not have the program yet, and its scripts only fit screens of 480 x 272. Until the next release, [build it yourself](docs/DEVELOPMENT.md#drl-pit-crew) or follow the [steps by hand](docs/MANUAL_INSTALL.md).
 
-### 2. Connect the probe
+### 2. Flash the receiver
 
-**The board needs its own power while you flash it, because the probe doesn't supply any.** Leave the receiver installed in the drone and power it from the drone battery.
+> ⚠️ The whole drone is live while the battery is plugged in. **Take the propellers off** and leave them off until you have finished every test. Fit all antennas, including the video transmitter's. Don't connect the probe's 3.3 V or 5 V output to the board.
 
-> ⚠️ The whole drone is live while the battery is plugged in. Before you plug it in:
-> - Take the propellers off.
-> - Fit all antennas, including the video transmitter's.
-> - Don't connect the probe's 3.3 V or 5 V output to the board.
+1. With the battery unplugged, connect the probe's **SWDIO**, **SWCLK** and **GND** to the pads on the edge of the board. The program shows this picture too. Some probes, such as J-Link, also need **VTref**.
 
-You only need three wires: **SWDIO**, **SWCLK** and **GND**. With the battery unplugged, connect them to the pads on the edge of the board:
+   <img src="docs/images/swd-pinout.jpg" alt="SWD pads on the edge of the DRL CTM2-D, from VTref at the top to nReset at the bottom" width="360">
 
-![SWD pads on the edge of the DRL CTM2-D, from VTref at the top to nReset at the bottom](docs/images/swd-pinout.jpg)
+2. Plug the probe into the computer and the battery into the drone. The program finds both and shows which firmware is on the receiver.
+3. Press **Back up and flash**. The old firmware is saved in `Documents\DRL Receiver Backups` first. Keep that file to yourself, because DRL's firmware is DRL's software and can contain serial numbers of your board.
+4. When it says **Your receiver is ready**, unplug the battery, remove the wires, and plug the battery in again. The **blue LED flashes fast**, which means it is ready to bind. After an update from an older version of this project, the binding is kept and the green LED blinks instead.
 
-| Pad, counted from the top | Connect to the probe's |
-| --- | --- |
-| 2: SWDIO | SWDIO |
-| 3: GND | GND |
-| 4: SWCLK | SWCLK |
+- **Want DRL's firmware back?** Connect the receiver again and choose **Put an earlier firmware back**. This can take many minutes.
+- **The chip is locked?** Then its firmware can't be saved. The program only erases it after you confirm that.
+- **Flashing was interrupted?** Connect it again and flash once more.
 
-Some probes, such as J-Link, also need **VTref** (pad 1) to sense the board's voltage.
+### 3. Copy the scripts to the radio
 
-Then plug in the drone battery and leave it plugged in until flashing has finished. The video transmitter can get hot, so don't leave the drone powered longer than you need.
+1. In the program, go to **2 Radio**.
+2. Switch the radio on, plug it into the computer, and choose **USB Storage (SD)** on its screen. The rest happens by itself.
+3. When it says **Your radio is ready**, with the name of your radio, unplug it. If it asks you to eject the drive first, do that.
 
-### 3. Save the original firmware
+It copies **DRL Race Deck**, **DRL OTA Pit Stop** and the pilots to the right folders, and deletes older versions of the scripts. Pilots that you added and other scripts stay. If the SD card has no room for the pictures of the pilots, it leaves them out, and Race Deck shows the colors instead.
 
-If DRL's firmware is still on the chip and you may want it back, read it out first:
-
-```
-pyocd commander -t k22f -O auto_unlock=false -c "savemem 0x0 0x80000 original-rx.bin"
-```
-
-Keep `auto_unlock=false`. Without it, pyOCD **erases** a locked chip to get in. If the command fails because the chip is locked, the firmware cannot be read out this way. Keep the file to yourself, because it is DRL's software and can contain serial numbers of your board.
-
-### 4. Flash the firmware
-
-Open a terminal in the unpacked project folder and run this:
-
-```
-pyocd flash -t k22f firmware/elrs-rx-mk22-v1.4.0.hex
-```
-
-If the chip is locked, pyOCD erases it first. When it has finished, unplug the battery and plug it in again. The **blue LED flashes fast**, which means it is ready to bind. If you updated from an older version of this project, the binding is kept and the green LED blinks instead.
-
-If you get *No cores were discovered*, *secure state* or *mass erase failed*, run this instead. It erases the whole chip and flashes it again:
-
-```
-pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-rx-mk22-v1.4.0.hex
-```
-
-Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
-
-### 5. Bind it to your transmitter
+### 4. Bind it to your transmitter
 
 1. Put the receiver 2 to 3 metres from the transmitter, and use low power.
 2. On an EdgeTX radio, open **SYS > Tools > ExpressLRS**.
@@ -196,7 +157,7 @@ Only this recovery also needs the reset pad, **nReset** (the bottom pad in the p
 
 A **steady green LED** means it is connected. To bind again later, switch the receiver on three times, each time for less than two seconds.
 
-### 6. Set up Betaflight
+### 5. Set up Betaflight
 
 In the drone, the receiver is already wired to the flight controller. In Betaflight:
 
@@ -205,30 +166,42 @@ In the drone, the receiver is already wired to the flight controller. In Betafli
 3. Leave `serialrx_inverted` off.
 4. In **Modes**, set **ARM** to **AUX 1** (channel 5), with the range at the high end. **[This has to be channel 5](#first-put-the-arm-switch-on-channel-5-aux1).**
 
-### 7. Test before you fly
+### 6. Test before you fly
 
-- **The arm switch, with the propellers off:** in Betaflight's **Receiver** tab, AUX 1 has to move with it. Then arm the drone and press a channel in the [video script](#set-up-video-control-on-the-radio): it has to say *Refused: disarm first*. If the channel changes instead, the arm switch is not on channel 5.
+- **The arm switch, with the propellers off:** in Betaflight's **Receiver** tab, AUX 1 has to move with it. Then arm the drone and press a channel in the [video script](#change-channel-power-and-on-or-off): it has to say *Refused: disarm first*. If the channel changes instead, the arm switch is not on channel 5.
 - Every stick and switch moves the right channel.
 - Switching the transmitter off triggers the flight controller's failsafe.
 - The green LED stays on during a range test at low power.
 - The [bench test](docs/VTX_AND_EC.md#first-bench-test) of the video and the FC board.
 
-## Set up video control on the radio
+## Update
 
-1. Copy [`tools/edgetx/racedeck.lua`](tools/edgetx/racedeck.lua) to the folder `/SCRIPTS/TOOLS/` on the radio's SD card.
-   - **Replacing an older copy?** Also delete `racedeck.luac` there. The radio makes that file itself, and can keep starting the old script from it.
-   - **Coming from an older version?** Delete `ctmvtx.lua`, `ctmvtx.luac`, `ctmupd.lua` and `ctmupd.luac`, and rename the folder `/SCRIPTS/CTMVTX/` to `/SCRIPTS/RACEDECK/`.
-2. Create the folder `/SCRIPTS/RACEDECK/` and copy [`tools/edgetx/drone.png`](tools/edgetx/drone.png) into it. This is the drone on the page with all colors.
-3. Switch the drone and the radio on, and wait for the steady green LED.
-4. On the radio, open **SYS > Tools > DRL Race Deck**.
+Open DRL Pit Crew again. It finds the latest release by itself.
 
-After a few seconds, the top line shows the current frequency of the VTX.
+- **Radio:** go to **2 Radio** and connect it as before.
+- **Receiver, with the probe:** connect it as before and press **Back up and flash**. The binding is kept.
+- **Receiver, without the probe:** update the radio first, then follow [the next part](#update-the-receiver-from-your-radio).
 
-**Optional, a switch for six channels:** in the radio's **Mixes**, assign a 6-position switch to **channel 12**. Its positions are R1, R2, F2, F4, R7 and R8.
+### Update the receiver from your radio
 
-> ⚠️ Fit the antenna of the VTX before you power the drone, and don't let the VTX run hot on the bench. Check which frequencies you may use where you fly. Many of the channels are outside the licence-free 5725 to 5875 MHz.
+**DRL OTA Pit Stop** updates the receiver's firmware over the ELRS link, once this firmware is on it. OTA means over the air.
+
+<p align="center"><img src="docs/images/update-halfway.png" alt="A drone on its way through colorful gates to a checkered hexagon" width="480"></p>
+
+1. Take the propellers off, and plug in the drone's battery.
+2. Have the radio [up to date](#update). DRL Pit Crew copies the script and the new firmware to it.
+3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
+4. Disarm, keep the radio close, start **SYS > Tools > DRL OTA Pit Stop**, and press **ENTER**.
+
+The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
+
+**Just want to see the flight?** Before you press ENTER, tap the checkered gate three times quickly. This plays a demo of 15 seconds that sends nothing. It needs no drone and no `ctm_rx.bin`.
+
+> `ctm_rx.bin` is only for updates over the air. Never flash it with a debug probe.
 
 ## Change channel, power, and on or off
+
+Switch the drone and the radio on, wait for the steady green LED, and open **SYS > Tools > DRL Race Deck** on the radio. After a few seconds, the top line shows the current frequency of the VTX.
 
 **Disarm first.** While the drone is armed, every change is refused.
 
@@ -242,6 +215,8 @@ After a few seconds, the top line shows the current frequency of the VTX.
 | switch the video off or on | Press the **VTX** button. It shows the state, and green means on |
 | choose a pilot, change the LEDs | **[LEDs](#choose-your-pilot-and-change-the-leds)** |
 | leave | **RTN** |
+
+> ⚠️ Fit the antenna of the VTX before you power the drone, and don't let the VTX run hot on the bench. Check which frequencies you may use where you fly. Many of the channels are outside the licence-free 5725 to 5875 MHz.
 
 **Yellow** means that the change is on its way, and **green** that the VTX has confirmed it. That takes a few seconds. The channel, the power, and on or off are saved and come back after a power cycle.
 
@@ -257,6 +232,8 @@ After a few seconds, the top line shows the current frequency of the VTX.
 | R (Raceband) | 5658 | 5695 | 5732 | 5769 | 5806 | 5843 | 5880 | 5917 |
 
 **Power:** each level is about 3 dB more at the synthesizer chip. The power at the antenna has not been measured, so there are no milliwatts here. Up close, the picture looks the same at every level. The difference shows in the range.
+
+**Optional, a switch for six channels:** in the radio's **Mixes**, assign a 6-position switch to **channel 12**. Its positions are R1, R2, F2, F4, R7 and R8.
 
 **Without a radio:** the receiver's debug console (3.3 V, 115200 baud, PTC4 out, PTC3 in) takes `vtx R1`, `vtx 5800`, `vtx power 1`, `vtx off`, `vtx on` and `help`.
 
@@ -333,23 +310,6 @@ Two drones side by side are the two steps of the same pattern. These are the pic
 
 **Pilot mode** is on or off, not a number per pilot, and it does not choose a pattern. With it on, the EC takes "armed" from Betaflight, hides its start-up warnings, and goes to the next LED color each time **channel 6** goes up while the drone is disarmed. [More about it](docs/VTX_AND_EC.md#leds-and-pilot-mode).
 
-## Update the receiver from your radio
-
-**DRL OTA Pit Stop** updates the receiver's firmware over the ELRS link, once this firmware is on it. OTA means over the air.
-
-<p align="center"><img src="docs/images/update-halfway.png" alt="A drone on its way through colorful gates to a checkered hexagon" width="480"></p>
-
-1. Take the propellers off, and plug in the drone's battery.
-2. Copy [`tools/edgetx/pitstop.lua`](tools/edgetx/pitstop.lua) and [`firmware/ctm_rx.bin`](firmware/ctm_rx.bin) to `/SCRIPTS/TOOLS/` on the SD card. Delete an old `pitstop.luac` there.
-3. In the radio's **ELRS** script, set **Telem Ratio** to **1:2** to make it faster.
-4. Disarm, keep the radio close, start **SYS > Tools > DRL OTA Pit Stop**, and press **ENTER**.
-
-The drone on the screen flies through the gates while the firmware is sent. When it is in the checkered gate, the receiver restarts and installs it. This takes about 6.5 minutes at 100 Hz. Afterwards set **Telem Ratio** back. The binding is kept.
-
-**Just want to see the flight?** Before you press ENTER, tap the checkered gate three times quickly. This plays a demo of 15 seconds that sends nothing. It needs no drone and no `ctm_rx.bin`.
-
-> `ctm_rx.bin` is only for updates over the air. Never flash it with a debug probe.
-
 ## If something does not work
 
 | LED | Meaning |
@@ -362,16 +322,21 @@ The drone on the screen flies through the gates while the firmware is sent. When
 
 | Problem | Try this |
 |---|---|
+| DRL Pit Crew doesn't find the probe | Unplug it and plug it in again. An ST-Link needs ST's driver, a J-Link needs SEGGER's software |
+| DRL Pit Crew says *No answer yet* | Plug in the drone's battery, then check SWDIO, SWCLK and GND |
+| DRL Pit Crew doesn't find the radio | Choose **USB Storage (SD)** on the radio's screen. Some USB cables only charge, so try another one |
 | It won't bind | Run the command below, press **Bind** while it counts, and read the `RESULT` line at the end |
 | Bound, but the green LED keeps blinking | Set the packet rate to 100Hz |
 | The script stays at *Reading the VTX* | Set **Telem Ratio** to anything but Off. The bottom line of the script says where the connection ends |
-| The script still looks like the old version | Delete `racedeck.luac` in `/SCRIPTS/TOOLS/` on the SD card, then start the script again |
+| The script still looks like the old version | Connect the radio to DRL Pit Crew, which deletes the old version. By hand: delete `racedeck.luac` in `/SCRIPTS/TOOLS/` on the SD card |
 | *The VTX does not answer* | Check that the LED of the VTX is on |
 | *No answer. Does the receiver have firmware 1.4.0?* | Flash the current firmware |
 | *The EC does not answer* | The receiver has to be set to SBUS, and the battery plugged in |
 | *Refused: disarm first* or *Armed: no changes* | Disarm. If the drone is disarmed, something else is on channel 5, which has to be [the arm switch](#first-put-the-arm-switch-on-channel-5-aux1) |
 | Video changes are accepted while armed | **Don't fly.** The arm switch is [not on channel 5](#first-put-the-arm-switch-on-channel-5-aux1) |
 | The EC reports `VBAT FAULT`, `OSD COM FAIL` or `CAM NO CON` | Unplug everything, then plug in the battery **before** the EC's USB cable |
+
+The command needs a debug probe, and [pyOCD and this project](docs/MANUAL_INSTALL.md#what-you-need) on the computer:
 
 ```
 pyocd commander -t k22f -M attach --script tools/read_diagnostics.py -c receiver
@@ -381,9 +346,10 @@ pyocd commander -t k22f -M attach --script tools/read_diagnostics.py -c receiver
 
 | Page | What is in it |
 |---|---|
+| [docs/MANUAL_INSTALL.md](docs/MANUAL_INSTALL.md) | install everything without DRL Pit Crew, also on Mac and Linux, and rescue a receiver |
 | [docs/ORIGINAL_SYSTEM.md](docs/ORIGINAL_SYSTEM.md) | how DRL's receiver, FC board and VTX work: pins, protocols, commands |
 | [docs/VTX_AND_EC.md](docs/VTX_AND_EC.md) | video control, LEDs, pilot mode and the EC link of this firmware, with the bench test |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | build and change the code in MCUXpresso IDE or with `make`, tests |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | build and change the firmware and DRL Pit Crew, tests |
 
 To change the channel table, the switch or the limits, edit [`config/vtx_channels.h`](config/vtx_channels.h) and [`config/user_config.h`](config/user_config.h), and the top of the script.
 
