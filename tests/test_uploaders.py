@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs both uploaders against the receiver's update code, over a link that loses frames.
 
-usage: test_uploaders.py libfirmware_update.so [folder for pictures of the screen]      (needs: pip install lupa)
+usage: test_uploaders.py libfirmware_update.so [folder for pictures of the screen]      (needs: pip install lupa pillow)
 """
 import collections
 import ctypes
@@ -13,7 +13,7 @@ import sys
 
 import lupa
 
-from fake_screen import Screen
+from fake_screen import SCREENS, Screen
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -247,6 +247,33 @@ def test_edgetx_script_on_a_small_screen(library):
     assert radio.texts()[0] == "RX firmware updater" and "Missing" in radio.texts()[1]
 
 
+def test_other_screens(library):
+    """The demo and the texts on the screens of other radios. Fake_screen refuses what is drawn outside."""
+    for width, height, font_scale in SCREENS:
+        class OtherRadio(EdgeTx):
+            pass
+        OtherRadio.width, OtherRadio.height, OtherRadio.font_scale = width, height, font_scale
+        radio = OtherRadio(Receiver(library, 0), make_image())
+        radio.script.init()
+        radio.script.run(0)
+        finish = (132 - 32) * width / 206, (404 - 424 * 346 / 480) * height / 480  # it flies up on an upright screen
+        if width > height:
+            finish = FINISH[0] * width / 480, FINISH[1] * height / 272
+        for _ in range(3):
+            radio.tap(*finish)
+        assert "DEMO, nothing is sent" in radio.texts()
+        while "Demo finished" not in radio.texts():
+            radio.receiver.pass_time(0.05)
+            radio.script.run(0)
+            for text, (left, top, right, bottom) in radio.text_places():
+                assert left >= 0 and top >= 0 and right <= width and bottom <= height, text
+        assert math.dist(radio.drone(), finish) < 2
+        radio.script.run(EXIT)
+        x, y = next(item[1:3] for item in radio.drawn if item[0] == "text" and item[3] == "ENTER: start")
+        radio.tap(x, y)
+        assert "Keep the power on" in radio.texts(), "the button starts it"
+
+
 def save_pictures(library, folder):
     for name, progress in (("start", 0), ("halfway", 0.55)):
         radio = EdgeTx(Receiver(library, 0), make_image())
@@ -282,7 +309,7 @@ def main():
     random.seed(1)
     for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script,
                  test_drone_flies_the_course, test_demo, test_edgetx_script_on_a_small_screen,
-                 test_edgetx_script_reports_errors):
+                 test_other_screens, test_edgetx_script_reports_errors):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:

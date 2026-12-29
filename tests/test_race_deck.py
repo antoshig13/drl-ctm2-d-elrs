@@ -17,7 +17,7 @@ import sys
 import lupa
 
 from dan_frames import dan_frame, split_dan_frames
-from fake_screen import COLORS, Screen
+from fake_screen import COLORS, SCREENS, Screen
 from test_uploaders import BIT32, TOOLS, usb_update
 
 sys.path.insert(0, str(TOOLS / "edgetx"))
@@ -166,8 +166,10 @@ class Picture:
 class Radio(Screen):
     """The part of EdgeTX that the script uses. Anything else makes the script fail."""
 
-    def __init__(self, receiver, seasons=SEASONS, pictures=None):
+    def __init__(self, receiver, seasons=SEASONS, pictures=None, screen=None):
         self.receiver = receiver
+        if screen:
+            self.width, self.height, self.font_scale = screen
         self.pictures = pictures  # the folder with real pictures, if there is one
         self.sd_card = {"drone.png": None, "._drone.png": None, **seasons}
         self.opened = []
@@ -253,6 +255,12 @@ class Radio(Screen):
         x, y = [item[1:3] for item in self.drawn if item[0] == "text" and item[3] == text and item[4] >> 24 & 1][index]
         self.event("EVT_TOUCH_TAP", (x, y + 5))
         self.event()
+
+    def color_places(self):
+        """Of the grid on the page with all colors: two halves of the same size, side by side."""
+        items = [item for item in self.drawn if item[0] == "rectangle"]
+        return [(a[1], a[2], a[3] + b[3], a[4]) for a, b in zip(items, items[1:])
+                if a[2] == b[2] and a[1] + a[3] == b[1] and a[4] == b[4] and b[3] - a[3] in (0, 1)]
 
     def swipe(self, direction):
         self.script.run(EVENTS["EVT_TOUCH_SLIDE"], self.lua.table(**{"x": 200, "y": 100, "swipe" + direction: True}))
@@ -752,6 +760,78 @@ def test_says_where_the_way_ends(library):
     assert "No answer from the receiver" in radio.message(), radio.message()
 
 
+def check_texts(radio):
+    """All of them are on the screen, none lies over another one."""
+    places = radio.text_places()
+    for text, (left, top, right, bottom) in places:
+        assert left >= 0 and top >= 0 and right <= radio.width and bottom <= radio.height, text
+    for index, (text, a) in enumerate(places):
+        for other, b in places[index + 1:]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], f"{text} lies over {other}"
+
+
+def test_other_screens(library):
+    """Every page on the screens of other radios. Fake_screen refuses what is drawn outside."""
+    for screen in SCREENS:
+        radio = Radio(Receiver(library), {**SEASONS, **{str(year): {} for year in range(2010, 2020)}}, screen=screen)
+        check_texts(radio)
+        radio.wait(12)
+        radio.tap("5800")
+        assert radio.wait(20, is_done(radio)) and radio.receiver.vtx.transmitting_mhz == 5800, radio.message()
+        radio.wait(6)
+        radio.tap("P2")
+        assert radio.wait(20, is_done(radio)), radio.message()
+        assert radio.headline() == "F4  5800 MHz  P2  ON"
+        check_texts(radio)
+        radio.tap("Type MHz")
+        for key in "5777":
+            radio.tap(key)
+        check_texts(radio)
+        radio.tap("OK")
+        assert radio.wait(20, is_done(radio)) and radio.receiver.vtx.transmitting_mhz == 5777, radio.message()
+        radio.wait(6)
+        radio.tap("LEDs")
+        check_texts(radio)
+        radio.tap("2025")
+        check_texts(radio)
+        for name in ("Headsup", "Amari"):
+            radio.tap(name)
+            assert radio.message().startswith(name + ": "), radio.message()
+        for _ in range(12):
+            radio.event("EVT_VIRTUAL_NEXT")
+            radio.event()
+            check_texts(radio)
+        radio.tap("Set color")
+        assert take_line(radio).startswith("led color ")
+        radio.tap("Back")
+        radio.tap("All colors")
+        for _ in range(73):
+            radio.event("EVT_VIRTUAL_NEXT")
+            radio.event()
+            check_texts(radio)
+        corners, messages = [], []
+        for right, down, order in ((1, 1, range(70, -1, -1)), (0, 0, [*range(1, 71), 0])):
+            for index in order:  # by touch, at two corners of each color on the screen
+                x, y, w, h = radio.color_places()[index]
+                radio.event("EVT_TOUCH_TAP", (x + right * (w - 1), y + down * (h - 1)))
+                radio.event()
+                corners.append((right, index))
+                messages.append(radio.message().split(".")[0])
+        names = dict(zip(corners, messages))
+        assert len(set(messages)) == 71 and all(names[1, index] == names[0, index] for index in range(71))
+        radio.tap("Back")
+        assert radio.headline() == "Seasons and LEDs"
+
+
+def test_black_and_white_screen(library):
+    radio = Radio(Receiver(library))
+    environment = radio.lua.globals()
+    environment.lcd.RGB, environment.lcd.clear, environment.LCD_W, environment.LCD_H = None, radio.drawn.clear, 128, 64
+    script = radio.lua.execute((TOOLS / "edgetx" / "racedeck.lua").read_text())
+    assert script.run(0) == 0 and "Needs a color screen" in radio.texts()
+    assert script.run(EVENTS["EVT_VIRTUAL_EXIT"]) == 1
+
+
 def save_pictures(library, folder, pictures=None):
     radio = Radio(Receiver(library), folders_on(pictures) if pictures else SEASONS, pictures)
     radio.wait(6)
@@ -821,7 +901,8 @@ def main():
                  test_folders_of_the_sd_card, test_folders_for_all_colors,
                  test_color_page, test_drone_preview, test_pictures_are_opened_once,
                  test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,
-                 test_never_claims_what_is_not_confirmed, test_says_where_the_way_ends):
+                 test_other_screens, test_black_and_white_screen, test_never_claims_what_is_not_confirmed,
+                 test_says_where_the_way_ends):
         test(sys.argv[1])
         print("ok", test.__name__)
     if len(sys.argv) > 2:

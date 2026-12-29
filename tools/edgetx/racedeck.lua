@@ -8,7 +8,7 @@
 -- receiver remembers the LEDs.
 --
 -- Copy this file to /SCRIPTS/TOOLS/ on the SD card, and drone.png to /SCRIPTS/RACEDECK/. Start "DRL
--- Race Deck" from the Tools page. For radios with a color screen of 480 x 272, EdgeTX 2.6 or newer.
+-- Race Deck" from the Tools page. For radios with a color screen of any size, EdgeTX 2.6 or newer.
 --
 -- The seasons and the pilots come from the folders on the SD card, nothing here has to change:
 --   /SCRIPTS/RACEDECK/<season>/<number of a color> <any text>/<name of the pilot>.png
@@ -17,6 +17,15 @@
 --
 -- Wheel: move   ENTER: choose   PAGE: next row, or from a list to the buttons   RTN: back.
 -- Touch works too.
+
+if not lcd.RGB then -- a black and white screen
+  return { run = function(event)
+    lcd.clear()
+    lcd.drawText(2, 2, "DRL Race Deck", 0)
+    lcd.drawText(2, 24, "Needs a color screen", 0)
+    return event == EVT_VIRTUAL_EXIT and 1 or 0
+  end }
+end
 
 -- ---------------------------------------------------------------- what to edit
 
@@ -420,6 +429,169 @@ local function talk()
   end
 end
 
+-- ------------------------------------------------------------------ the screen
+
+-- Two layouts: one for 480 x 272 pixels, and an upright one for 320 x 480. They stretch to the
+-- screen of the radio. Everything that comes from LAYOUT is in the pixels of the layout, and atX()
+-- and atY() turn it into those of the screen.
+local IS_UPRIGHT = LCD_H > LCD_W
+local IS_ORIGINAL_SIZE = LCD_W == 480 and LCD_H == 272
+
+local LAYOUT
+if IS_UPRIGHT then
+  LAYOUT = {
+    width = 320, height = 480, header = 58, footer = 446, edge = 210, lean = 70,
+    title = { x = 32, y = 0, w = 280, h = 32 },
+    headline = { x = 8, y = 28, w = 304, h = 28 },
+    band = function(band) return { x = 8 + (band - 1) * 62, y = 62, w = 56, h = 22 } end,
+    channel = function(band, channel) return 8 + (band - 1) * 62, 86 + (channel - 1) * 33, 56, 29 end,
+    typeMhz = { x = 8, y = 356, w = 148, h = 36 },
+    leds = { x = 164, y = 356, w = 148, h = 36 },
+    power = { x = 8, y = 402, w = 34, h = 36, step = 38 },
+    vtx = { x = 164, y = 402, w = 148, h = 36 },
+    secondRow = 1,
+    key = { x = 20, y = 130, w = 88, h = 54, columnStep = 96, rowStep = 62 },
+    cancel = { x = 20, y = 384, w = 280, h = 48 },
+    typed = { x = 20, y = 66, w = 180, h = 56 },
+    unit = { x = 210, y = 66, w = 90, h = 56 },
+    seasons = { x = 8, y = 66, w = 143, h = 44, columnStep = 151, rowStep = 52, columns = 2, rows = 4 },
+    ledButtons = {
+      { x = 8, y = 284, w = 148, h = 40 },
+      { x = 164, y = 284, w = 148, h = 40 },
+      { x = 8, y = 334, w = 148, h = 40 },
+      { x = 164, y = 334, w = 148, h = 40 },
+      { x = 8, y = 384, w = 304, h = 40 },
+    },
+    drone = { x = 160, y = 124, scale = 0.75 },
+    pilots = { x = 8, y = 194, w = 94, h = 97, columnStep = 100, rowStep = 103, columns = 3, rows = 2 },
+    colors = { x = 9, y = 194, w = 30, h = 21, columnStep = 34, rowStep = 25 },
+    setColor = { x = 8, y = 404, w = 184, h = 34 },
+    back = { x = 200, y = 404, w = 112, h = 34 },
+  }
+else
+  LAYOUT = {
+    width = 480, height = 272, header = 32, footer = 238, edge = 272, lean = 100,
+    title = { x = 32, y = 0, w = 158, h = 32 },
+    headline = { x = 196, y = 0, w = 276, h = 32 },
+    band = function(band) return { x = 10, y = 40 + (band - 1) * 31, w = 18, h = 28 } end,
+    channel = function(band, channel) return 30 + (channel - 1) * 56, 40 + (band - 1) * 31, 53, 28 end,
+    typeMhz = { x = 30, y = 200, w = 78, h = 32 },
+    leds = { x = 112, y = 200, w = 108, h = 32 },
+    power = { x = 224, y = 200, w = 31, h = 32, step = 34 },
+    vtx = { x = 361, y = 200, w = 114, h = 32 },
+    secondRow = 0,
+    key = { x = 180, y = 44, w = 78, h = 43, columnStep = 82, rowStep = 47 },
+    cancel = { x = 30, y = 185, w = 120, h = 43 },
+    typed = { x = 30, y = 60, w = 140, h = 44 },
+    unit = { x = 30, y = 110, w = 140, h = 24 },
+    seasons = { x = 8, y = 38, w = 154, h = 43, columnStep = 160, rowStep = 49, columns = 2, rows = 4 },
+    ledButtons = {
+      { x = 344, y = 38, w = 130, h = 33 },
+      { x = 344, y = 77, w = 130, h = 33 },
+      { x = 344, y = 116, w = 130, h = 33 },
+      { x = 344, y = 155, w = 130, h = 33 },
+      { x = 344, y = 194, w = 130, h = 33 },
+    },
+    drone = { x = 119, y = 117, scale = 1 },
+    pilots = { x = 246, y = 38, w = 71, h = 91, columnStep = 76, rowStep = 97, columns = 3, rows = 2 },
+    colors = { x = 246, y = 38, w = 22, h = 21, columnStep = 26, rowStep = 25 },
+    setColor = { x = 8, y = 204, w = 136, h = 28 },
+    back = { x = 150, y = 204, w = 80, h = 28 },
+  }
+end
+
+local SCALE_X, SCALE_Y = LCD_W / LAYOUT.width, LCD_H / LAYOUT.height
+local SCALE = math.min(SCALE_X, SCALE_Y)
+
+local function atX(x)
+  return math.floor(x * SCALE_X + 0.5)
+end
+
+local function atY(y)
+  return math.floor(y * SCALE_Y + 0.5)
+end
+
+-- For what must not disappear or get out of shape: frames, margins and slants.
+local function thick(pixels)
+  return math.max(1, math.floor(pixels * SCALE + 0.5))
+end
+
+local HEADER, FOOTER = atY(LAYOUT.header), atY(LAYOUT.footer) -- where the one ends and the other begins
+
+-- On the screen. The edges are rounded, not the size, so that the gaps stay even.
+local function placed(x, y, w, h)
+  local left, top = atX(x), atY(y)
+  return left, top, atX(x + w) - left, atY(y + h) - top
+end
+
+-- From small to large, with the height that a line may have in the layout. BOLD is a font of its own
+-- in EdgeTX, not to be added to a size.
+local FONTS = { TINSIZE or SMLSIZE, SMLSIZE, 0, MIDSIZE, DBLSIZE }
+local LINE_HEIGHTS = { 12, 17, 21, 31, 41 }
+local fittedTexts, fittedCount = {}, 0
+
+-- The font for a text in a space on the screen: the wanted one, a larger one when the radio's fonts
+-- are small for its screen, or a smaller one when it does not fit. In the end the text gets shorter.
+local function fit(text, font, w, h)
+  local key = font .. " " .. w .. " " .. h .. " " .. text
+  local fitted = fittedTexts[key]
+  if fitted then
+    return fitted
+  end
+  local size = 3
+  for i = 1, #FONTS do
+    if FONTS[i] == font then
+      size = i
+    end
+  end
+  local limit = LINE_HEIGHTS[size] * SCALE
+  local width, height = lcd.sizeText(text, font)
+  while size < #FONTS do
+    local largerWidth, largerHeight = lcd.sizeText(text, FONTS[size + 1])
+    if largerHeight > limit or largerHeight > h or largerWidth > w then
+      break
+    end
+    size = size + 1
+    font, width, height = FONTS[size], largerWidth, largerHeight
+  end
+  while size > 1 and (width > w or height > h) do
+    size = size - 1
+    font = FONTS[size]
+    width, height = lcd.sizeText(text, font)
+  end
+  local short = text
+  while width > w and #short > 1 do
+    short = string.sub(short, 1, -2)
+    width = lcd.sizeText(short .. "..", font)
+  end
+  if short ~= text then
+    text = short .. ".."
+  end
+  if fittedCount >= 200 then
+    fittedTexts, fittedCount = {}, 0
+  end
+  fittedCount = fittedCount + 1
+  fitted = { text = text, font = font, height = height }
+  fittedTexts[key] = fitted
+  return fitted
+end
+
+-- A text in a space on the screen, in the middle of its height. In the original size it is "offset" pixels from
+-- the top.
+local function drawTextIn(x, y, w, h, offset, text, font, color, align)
+  local anchor = align == CENTER and x + math.floor(w / 2) or align == RIGHT and x + w or x
+  if not IS_ORIGINAL_SIZE then
+    local fitted = fit(text, font, w, h)
+    text, font, offset = fitted.text, fitted.font, math.max(0, math.floor((h - fitted.height) / 2))
+  end
+  lcd.drawText(anchor, y + offset, text, (align or 0) + font + color)
+end
+
+local function drawTextAt(place, offset, text, font, align)
+  local x, y, w, h = placed(place.x, place.y, place.w, place.h)
+  drawTextIn(x, y, w, h, offset, text, font, WHITE, align)
+end
+
 -- ------------------------------------------------------------- buttons on pages
 
 -- A page is a list of buttons: x, y, w, h, text, action, and optionally what it stands for: mhz,
@@ -436,6 +608,13 @@ local typed = ""
 
 local function add(target, button)
   target[#target + 1] = button
+end
+
+-- Puts a button on a page, with its place in the pixels of the layout.
+local function addAt(target, place, button)
+  button.x, button.y, button.w, button.h = placed(place.x, place.y, place.w, place.h)
+  button.layoutHeight = place.h
+  add(target, button)
 end
 
 local function open(target)
@@ -493,26 +672,29 @@ local function toggle(what)
 end
 
 local function makeMainPage()
-  for row = 1, #BANDS do
+  for band = 1, #BANDS do
     for channel = 1, 8 do
-      local mhz = BANDS[row][channel + 1]
-      add(mainPage, { x = 30 + (channel - 1) * 56, y = 40 + (row - 1) * 31, w = 53, h = 28, row = row,
-                      text = tostring(mhz), mhz = mhz, action = function() change(SET_FREQUENCY, mhz) end })
+      local mhz = BANDS[band][channel + 1]
+      local x, y, w, h = LAYOUT.channel(band, channel)
+      addAt(mainPage, { x = x, y = y, w = w, h = h },
+            { row = band, text = tostring(mhz), mhz = mhz, action = function() change(SET_FREQUENCY, mhz) end })
     end
   end
-  local y, row = 200, #BANDS + 1
-  add(mainPage, { x = 30, y = y, w = 78, h = 32, row = row, text = "Type MHz", action = openKeypad })
-  add(mainPage, { x = 112, y = y, w = 108, h = 32, row = row, text = "LEDs", action = function() open(ledPage) end })
+  local row = #BANDS + 1
+  addAt(mainPage, LAYOUT.typeMhz, { row = row, text = "Type MHz", action = openKeypad })
+  addAt(mainPage, LAYOUT.leds, { row = row, text = "LEDs", action = function() open(ledPage) end })
+  row = row + LAYOUT.secondRow
+  local place = LAYOUT.power
   for power = 1, 4 do
-    add(mainPage, { x = 224 + (power - 1) * 34, y = y, w = 31, h = 32, row = row, text = "P" .. power,
-                    power = power, action = function() change(SET_POWER, nil, power) end })
+    addAt(mainPage, { x = place.x + (power - 1) * place.step, y = place.y, w = place.w, h = place.h },
+          { row = row, text = "P" .. power, power = power, action = function() change(SET_POWER, nil, power) end })
   end
-  add(mainPage, { x = 361, y = y, w = 114, h = 32, row = row, text = "VTX", switch = "VTX",
-                  action = function() toggle("VTX") end })
+  addAt(mainPage, LAYOUT.vtx, { row = row, text = "VTX", switch = "VTX", action = function() toggle("VTX") end })
 end
 
 local function makeKeypad()
   local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "OK" }
+  local place = LAYOUT.key
   for i = 1, #keys do
     local key = keys[i]
     local action = function() pressDigit(key) end
@@ -521,11 +703,12 @@ local function makeKeypad()
     elseif key == "OK" then
       action = acceptTyped
     end
-    add(keypad, { x = 180 + (i - 1) % 3 * 82, y = 44 + math.floor((i - 1) / 3) * 47, w = 78, h = 43,
-                  row = math.floor((i - 1) / 3) + 1, text = key, action = action })
+    local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+    addAt(keypad, { x = place.x + column * place.columnStep, y = place.y + row * place.rowStep, w = place.w,
+                    h = place.h },
+          { row = row + 1, text = key, action = action })
   end
-  add(keypad, { x = 30, y = 185, w = 120, h = 43, row = 5, text = "Cancel",
-                action = function() open(mainPage) end })
+  addAt(keypad, LAYOUT.cancel, { row = 5, text = "Cancel", action = function() open(mainPage) end })
 end
 
 local function setColor(color)
@@ -560,20 +743,25 @@ local function openAtCurrentColor(target)
 end
 
 local function addPreviewButtons(target, row, previous)
-  add(target, { x = 8, y = 204, w = 136, h = 28, row = row, text = "Set color", isPreviewed = true,
-                action = function() setColor(target.previewed.color) end })
-  add(target, { x = 150, y = 204, w = 80, h = 28, row = row, text = "Back", action = function() open(previous) end })
+  addAt(target, LAYOUT.setColor, { row = row, text = "Set color", isPreviewed = true,
+                                   action = function() setColor(target.previewed.color) end })
+  addAt(target, LAYOUT.back, { row = row, text = "Back", action = function() open(previous) end })
 end
 
 -- The first buttons of a page can be a list with more rows than fit, page.list. It has the number of
--- buttons, columns and visible rows, the place of the first button, and the rows scrolled away.
+-- buttons, their places as in LAYOUT, and the rows scrolled away.
+local function makeList(place, count)
+  return { place = place, columns = place.columns, rows = place.rows, count = count, scrolled = 0 }
+end
+
 local function placeList(target)
-  local list = target.list
+  local list, place = target.list, target.list.place
   for i = 1, list.count do
     local row = math.floor((i - 1) / list.columns)
     local button = target[i]
-    button.x = list.x + (i - 1) % list.columns * list.columnStep
-    button.y = list.y + (row - list.scrolled) * list.rowStep
+    button.x, button.y, button.w, button.h = placed(place.x + (i - 1) % list.columns * place.columnStep,
+                                                    place.y + (row - list.scrolled) * place.rowStep, place.w, place.h)
+    button.layoutHeight = place.h
     button.row = row + 1
     button.isHidden = row < list.scrolled or row >= list.scrolled + list.rows
   end
@@ -649,12 +837,11 @@ local function openSeason(season)
       pilotPage[i] = nil
     end
     for number, pilot in ipairs(pilots) do
-      add(pilotPage, { w = 71, h = 91, margin = 2, pilot = pilot, number = number, color = pilot.color,
+      add(pilotPage, { margin = 2, pilot = pilot, number = number, color = pilot.color,
                        action = function() setColor(pilot.color) end })
     end
     pilotPage.season = season
-    pilotPage.list = { count = #pilots, columns = 3, rows = 2, x = 246, y = 38, columnStep = 76, rowStep = 97,
-                       scrolled = 0 }
+    pilotPage.list = makeList(LAYOUT.pilots, #pilots)
     placeList(pilotPage)
     addPreviewButtons(pilotPage, rowsOf(pilotPage.list) + 1, ledPage)
     preview(pilotPage, 1)
@@ -671,11 +858,10 @@ local function makeLedPage()
   for i = #names, 1, -1 do -- the newest season first
     local season = names[i]
     if isFolder(FOLDER .. "/" .. season) then
-      add(ledPage, { w = 154, h = 43, text = season, action = function() openSeason(season) end })
+      add(ledPage, { text = season, action = function() openSeason(season) end })
     end
   end
-  ledPage.list = { count = #ledPage, columns = 2, rows = 4, x = 8, y = 38, columnStep = 160, rowStep = 49,
-                   scrolled = 0 }
+  ledPage.list = makeList(LAYOUT.seasons, #ledPage)
   placeList(ledPage)
   local buttons = {
     { text = "LEDs", switch = "LEDs", action = function() toggle("LEDs") end },
@@ -685,18 +871,20 @@ local function makeLedPage()
     { text = "Back", action = function() open(mainPage) end },
   }
   for i = 1, #buttons do
-    local button = buttons[i]
-    button.x, button.y, button.w, button.h, button.row = 344, 38 + (i - 1) * 39, 130, 33, rowsOf(ledPage.list) + 1
-    add(ledPage, button)
+    local place = LAYOUT.ledButtons[i]
+    buttons[i].row = rowsOf(ledPage.list) + 1
+    addAt(ledPage, place, buttons[i])
   end
 end
 
 local function makeColorPage()
+  local place = LAYOUT.colors
   for color = FIRST_COLOR, LAST_COLOR do
     if COLORS[color] then
       local column, row = #colorPage % 9, math.floor(#colorPage / 9)
-      add(colorPage, { x = 246 + column * 26, y = 38 + row * 25, w = 22, h = 21, margin = 2, row = row + 1,
-                       color = color, action = function() setColor(color) end })
+      addAt(colorPage, { x = place.x + column * place.columnStep, y = place.y + row * place.rowStep, w = place.w,
+                         h = place.h },
+            { margin = 2, row = row + 1, color = color, action = function() setColor(color) end })
     end
   end
   addPreviewButtons(colorPage, 9, ledPage)
@@ -780,34 +968,46 @@ end
 
 -- The picture in its size or smaller, and the name below it. Without a picture, the colors.
 local function drawPilot(button, frame)
-  local x, y, w, h = button.x, button.y, button.w, 76
+  local x, y, w, h = button.x, button.y, button.w, button.h - atY(15)
   if frame then
-    lcd.drawFilledRectangle(x - 2, y - 2, w + 4, button.h + 4, frame)
+    local border = thick(2)
+    lcd.drawFilledRectangle(x - border, y - border, w + 2 * border, button.h + 2 * border, frame)
   end
   lcd.drawFilledRectangle(x, y, w, button.h, BUTTON)
   local picture = pictureOf(button.pilot.picture)
   if picture then
     local width, height = Bitmap.getSize(picture)
-    local percent = math.min(100, math.floor(100 * w / width), math.floor(100 * h / height))
+    local percent = math.min(math.floor(100 * math.max(1, SCALE)), math.floor(100 * w / width),
+                             math.floor(100 * h / height))
     lcd.drawBitmap(picture, x + math.floor((w - width * percent / 100) / 2),
                    y + math.floor((h - height * percent / 100) / 2), percent)
   else
-    lcd.drawFilledRectangle(x, y, w, 38, COLORS[button.color][2])
-    lcd.drawFilledRectangle(x, y + 38, w, 38, COLORS[button.color][3])
+    local half = math.floor(h / 2)
+    lcd.drawFilledRectangle(x, y, w, half, COLORS[button.color][2])
+    lcd.drawFilledRectangle(x, y + half, w, h - half, COLORS[button.color][3])
   end
-  lcd.drawText(x + math.floor(w / 2), y + h, button.pilot.name, CENTER + SMLSIZE + WHITE)
+  drawTextIn(x, y + h, w, button.h - h, 0, button.pilot.name, SMLSIZE, WHITE, CENTER)
 end
 
--- Four corners in a circle, as they come from the drawing below.
-local function drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, color)
+-- The picture of the drone has its middle at 119, 84. It is drawn in whole percents, and so is what lies below it.
+local DRONE_PERCENT = math.floor(100 * SCALE * LAYOUT.drone.scale)
+
+local function atDrone(pixels)
+  return math.floor(pixels * DRONE_PERCENT / 100 + 0.5)
+end
+
+-- Four corners in a circle, as they come from the drawing below. x and y are those of the picture.
+local function drawQuad(x, y, x1, y1, x2, y2, x3, y3, x4, y4, color)
+  x1, y1, x2, y2 = x + atDrone(x1), y + atDrone(y1), x + atDrone(x2), y + atDrone(y2)
+  x3, y3, x4, y4 = x + atDrone(x3), y + atDrone(y3), x + atDrone(x4), y + atDrone(y4)
   lcd.drawFilledTriangle(x1, y1, x2, y2, x3, y3, color)
   lcd.drawFilledTriangle(x1, y1, x3, y3, x4, y4, color)
 end
 
 -- The LEDs of one half of an arm, from one point of its middle line to another.
 local function drawLeds(x, y, right, down, x1, y1, x2, y2, color)
-  drawQuad(x + right * (x1 + 3), y + down * (y1 - 4), x + right * (x2 + 3), y + down * (y2 - 4),
-           x + right * (x2 - 3), y + down * (y2 + 4), x + right * (x1 - 3), y + down * (y1 + 4), color)
+  drawQuad(x, y, 119 + right * (x1 + 3), 84 + down * (y1 - 4), 119 + right * (x2 + 3), 84 + down * (y2 - 4),
+           119 + right * (x2 - 3), 84 + down * (y2 + 4), 119 + right * (x1 - 3), 84 + down * (y1 + 4), color)
 end
 
 local DARK = { "Dark", LED_OFF, LED_OFF, SOLID }
@@ -850,7 +1050,8 @@ end
 
 -- The drone from above, its nose up: plain areas of color, and over them a picture with holes for
 -- the LEDs, see make_drone_picture.py. The patterns are slower than the real ones.
-local function drawDrone(x, y, color)
+local function drawDrone(color)
+  local x, y = atX(LAYOUT.drone.x) - atDrone(119), atY(LAYOUT.drone.y) - atDrone(84)
   local step = math.floor(getTime() / 35)
   for arm = 1, 4 do
     local right, down = arm % 2 == 1 and -1 or 1, arm < 3 and -1 or 1
@@ -859,19 +1060,27 @@ local function drawDrone(x, y, color)
     drawLeds(x, y, right, down, 32, 26, 52, 42, outer)
   end
   for piece = 1, 5 do
-    lcd.drawFilledRectangle(x - 11, y - 46 + piece * 15, 22, 15, bodyColor(color, piece, step))
+    local left, top = atDrone(108), atDrone(38 + piece * 15)
+    lcd.drawFilledRectangle(x + left, y + top, atDrone(130) - left, atDrone(53 + piece * 15) - top,
+                            bodyColor(color, piece, step))
   end
   local picture = pictureOf("drone.png")
   if picture then
-    lcd.drawBitmap(picture, x - 119, y - 84)
+    if DRONE_PERCENT == 100 then
+      lcd.drawBitmap(picture, x, y) -- faster
+    else
+      lcd.drawBitmap(picture, x, y, DRONE_PERCENT)
+    end
   end
 end
 
 local function drawColor(button, frame)
   local half = math.floor(button.w / 2)
   if frame then
-    lcd.drawFilledRectangle(button.x - 3, button.y - 3, button.w + 6, button.h + 6, frame)
-    lcd.drawFilledRectangle(button.x - 1, button.y - 1, button.w + 2, button.h + 2, BACKGROUND)
+    local outer, inner = thick(3), thick(1)
+    lcd.drawFilledRectangle(button.x - outer, button.y - outer, button.w + 2 * outer, button.h + 2 * outer, frame)
+    lcd.drawFilledRectangle(button.x - inner, button.y - inner, button.w + 2 * inner, button.h + 2 * inner,
+                            BACKGROUND)
   end
   lcd.drawFilledRectangle(button.x, button.y, half, button.h, COLORS[button.color][2])
   lcd.drawFilledRectangle(button.x + half, button.y, button.w - half, button.h, COLORS[button.color][3])
@@ -888,13 +1097,15 @@ local function drawButton(button, isSelected)
     return
   end
   if isSelected then
-    drawSlanted(button.x - 4, button.y - 3, button.w + 8, button.h + 6, 7, WHITE)
+    local side, top = thick(4), thick(3)
+    drawSlanted(button.x - side, button.y - top, button.w + 2 * side, button.h + 2 * top, thick(7), WHITE)
   end
-  drawSlanted(button.x, button.y, button.w, button.h, 6, background or BUTTON)
-  local size = button.h > 40 and MIDSIZE or 0
-  local offset = button.h > 40 and 5 or button.h > 30 and 6 or 4
-  lcd.drawText(button.x + math.floor(button.w / 2), button.y + offset, textOf(button),
-               CENTER + size + (background and BLACK or WHITE))
+  drawSlanted(button.x, button.y, button.w, button.h, thick(6), background or BUTTON)
+  local isLarge = button.layoutHeight > 40
+  local offset = isLarge and 5 or button.layoutHeight > 30 and 6 or 4
+  local side = thick(3) -- of the slant, a text may use the rest
+  drawTextIn(button.x + side, button.y, button.w - 2 * side, button.h, offset, textOf(button),
+             isLarge and MIDSIZE or 0, background and BLACK or WHITE, CENTER)
 end
 
 local function nameOf(mhz)
@@ -965,7 +1176,7 @@ end
 
 -- The edge of the red side at a height.
 local function edgeAt(y)
-  return 272 - math.floor(y * 100 / 238)
+  return atX(LAYOUT.edge) - math.floor(y * atX(LAYOUT.lean) / FOOTER)
 end
 
 local function drawRedSide(top, bottom, color)
@@ -976,25 +1187,25 @@ end
 
 local function drawBackground()
   lcd.clear(BACKGROUND)
-  local top, bottom = edgeAt(0), edgeAt(237)
-  lcd.drawFilledTriangle(top - 16, 0, top, 0, bottom, 237, STRIPE)
-  lcd.drawFilledTriangle(top - 16, 0, bottom - 16, 237, bottom, 237, STRIPE)
-  drawRedSide(0, 31, DARK_RED)
-  drawRedSide(32, 237, RED)
+  local top, bottom, stripe = edgeAt(0), edgeAt(FOOTER - 1), atX(16)
+  lcd.drawFilledTriangle(top - stripe, 0, top, 0, bottom, FOOTER - 1, STRIPE)
+  lcd.drawFilledTriangle(top - stripe, 0, bottom - stripe, FOOTER - 1, bottom, FOOTER - 1, STRIPE)
+  drawRedSide(0, HEADER - 1, DARK_RED)
+  drawRedSide(HEADER, FOOTER - 1, RED)
   if page.previewed then
-    lcd.drawFilledRectangle(0, 32, LCD_W, 206, BACKGROUND)
+    lcd.drawFilledRectangle(0, HEADER, LCD_W, FOOTER - HEADER, BACKGROUND)
   end
-  lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
+  lcd.drawFilledTriangle(atX(8), atY(16), atX(24), atY(9), atX(24), atY(23), RED)
 end
 
 -- Beside a list that does not fit, the part of it that shows.
 local function drawScrollBar(list)
   local rows = rowsOf(list)
   if rows > list.rows then
-    local x, h = list.x + list.columns * list.columnStep, list.rows * list.rowStep - 4
-    lcd.drawFilledRectangle(x, list.y, 4, h, BUTTON)
-    lcd.drawFilledRectangle(x, list.y + math.floor(h * list.scrolled / rows), 4, math.floor(h * list.rows / rows),
-                            WHITE)
+    local place = list.place
+    local x, y, w, h = placed(place.x + list.columns * place.columnStep, place.y, 4, list.rows * place.rowStep - 4)
+    lcd.drawFilledRectangle(x, y, w, h, BUTTON)
+    lcd.drawFilledRectangle(x, y + math.floor(h * list.scrolled / rows), w, math.floor(h * list.rows / rows), WHITE)
   end
 end
 
@@ -1003,17 +1214,17 @@ end
 local function draw()
   hasLoaded = false
   drawBackground()
-  lcd.drawText(32, 6, "DRL Race Deck", BOLD + WHITE)
-  lcd.drawText(LCD_W - 8, 6, headline(), RIGHT + WHITE)
+  drawTextAt(LAYOUT.title, 6, "DRL Race Deck", BOLD)
+  drawTextAt(LAYOUT.headline, 6, headline(), 0, RIGHT)
   if page == mainPage then
-    for row = 1, #BANDS do
-      lcd.drawText(10, 44 + (row - 1) * 31, BANDS[row][1], BOLD + WHITE)
+    for band = 1, #BANDS do
+      drawTextAt(LAYOUT.band(band), 4, BANDS[band][1], BOLD, IS_UPRIGHT and CENTER or nil)
     end
   elseif page.previewed then
-    drawDrone(119, 117, COLORS[page.previewed.color] or DARK)
+    drawDrone(COLORS[page.previewed.color] or DARK)
   elseif page == keypad then
-    lcd.drawText(30, 60, typed .. string.rep("_", 4 - #typed), DBLSIZE + WHITE)
-    lcd.drawText(30, 110, "MHz", WHITE)
+    drawTextAt(LAYOUT.typed, 0, typed .. string.rep("_", 4 - #typed), DBLSIZE)
+    drawTextAt(LAYOUT.unit, 0, "MHz", 0)
   end
   for i = 1, #page do
     if isVisible(page[i]) then
@@ -1023,8 +1234,9 @@ local function draw()
   if page.list then
     drawScrollBar(page.list)
   end
-  lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
-  lcd.drawText(30, 244, footer(), WHITE)
+  local y = LAYOUT.footer
+  lcd.drawFilledTriangle(atX(10), atY(y + 8), atX(10), atY(y + 22), atX(22), atY(y + 15), RED)
+  drawTextAt({ x = 30, y = y, w = LAYOUT.width - 34, h = 30 }, 6, footer(), 0)
 end
 
 -- ----------------------------------------------------------------------- input
