@@ -221,6 +221,29 @@ func TestPowerLossCanBeRepaired(t *testing.T) {
 	}
 }
 
+func TestCrashingChipIsCaught(t *testing.T) {
+	for _, kind := range []string{KindCmsisDap, KindStLink} {
+		chip := newFakeChip(SimulatedDRL)
+		chip.flash = bytes.Repeat([]byte{0xFF}, flashSize)
+		chip.flash[configStart+12] = 0xFE
+		chip.reset()
+		receiver := open(t, kind, chip)
+		report, err := receiver.Check()
+		must(t, err)
+		if report.Firmware.Kind != FirmwareEmpty || !receiver.IsStillThere() {
+			t.Fatalf("%+v", report)
+		}
+		_, err = receiver.Backup(t.TempDir(), nil)
+		must(t, err)
+		must(t, receiver.Flash(releasedImage(t), false, nil))
+		checkFlashed(t, chip, releasedImage(t))
+		chip.isGone = true
+		if receiver.IsStillThere() {
+			t.Fatal("the missing power was not noticed")
+		}
+	}
+}
+
 func TestLockedChip(t *testing.T) {
 	for _, kind := range []string{KindCmsisDap, KindStLink} {
 		chip := newFakeChip(SimulatedLocked)

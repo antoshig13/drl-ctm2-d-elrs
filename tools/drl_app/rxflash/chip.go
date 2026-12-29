@@ -355,14 +355,21 @@ func (c *chip) eraseEverything(say func(step string)) error {
 			return errors.New("the chip did not accept the erase. Connect the pad nReset to GND, then try again")
 		}
 	}
-	// An empty chip would crash and restart over and over, so stop the processor on its way out of the reset.
+	say(StepReleaseReset)
+	if err := c.stopInReset(60 * time.Second); err != nil {
+		return fmt.Errorf("the chip is erased, but does not start. If nReset is connected to GND, remove that wire, then try again (%w)", err)
+	}
+	return nil
+}
+
+// stopInReset stops the processor on its way out of a reset, before it does anything.
+func (c *chip) stopInReset(timeout time.Duration) error {
 	if err := c.link.writeAP(chipControlAP, mdmOrder, mdmHaltRequest|mdmHoldCore); err != nil {
 		return err
 	}
 	_ = c.link.setReset(false)
-	say(StepReleaseReset)
-	if err := waitFor(60*time.Second, c.statusHas(mdmNotInReset)); err != nil {
-		return errors.New("the chip is erased, but still held in reset. Remove the wire from nReset to GND, then try again")
+	if err := waitFor(timeout, c.statusHas(mdmNotInReset|mdmFlashReady)); err != nil {
+		return err
 	}
 	err := waitFor(haltTimeout, func() (bool, error) {
 		return true, c.writeWord(coreControl, coreKey|coreDebug|coreHalt)
@@ -380,6 +387,16 @@ func (c *chip) eraseEverything(say func(step string)) error {
 		return err
 	}
 	return c.halt()
+}
+
+// stopCrashing gets hold of a chip with an empty or unfinished firmware. It crashes and restarts
+// over and over, and does not answer in between.
+func (c *chip) stopCrashing() error {
+	if err := c.link.writeAP(chipControlAP, mdmOrder, mdmSystemReset|mdmHaltRequest|mdmHoldCore); err != nil {
+		return err
+	}
+	time.Sleep(10 * time.Millisecond)
+	return c.stopInReset(haltTimeout)
 }
 
 func (c *chip) tryToErase() error {

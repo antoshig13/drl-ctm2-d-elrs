@@ -68,6 +68,7 @@ type fakeChip struct {
 	csw, tar      uint32
 	control       uint32
 	hasFault      bool
+	accesses      int // to memory, while it crashes
 	power         byte
 	ftfa          [16]byte // FSTAT, FCNFG, FSEC, FOPT, FCCOB3 to 0, 7 to 4, B to 8
 	commands      int
@@ -286,6 +287,12 @@ func (chip *fakeChip) accessMemoryPort(isRead bool, register uint32, value uint3
 		if chip.isLocked || chip.isWireLow {
 			return 0, errFakeFault
 		}
+		if !chip.isHalted && isBlank(chip.flash[markSector:markSector+sectorSize]) {
+			if chip.accesses++; chip.accesses%5 == 0 { // an empty or unfinished firmware crashes all the time
+				chip.reset()
+				return 0, errFakeFault
+			}
+		}
 		size := uint32(1) << (chip.csw & 7)
 		address, shift := chip.tar, chip.tar%4*8
 		if chip.csw>>4&3 != 0 {
@@ -316,6 +323,9 @@ func (chip *fakeChip) accessControlPort(isRead bool, register uint32, value uint
 		return chip.mdm
 	case register == mdmOrder:
 		wasInReset := chip.mdm&mdmSystemReset != 0
+		if value&mdmHaltRequest != 0 && value&mdmHoldCore == 0 {
+			chip.isHalted = true
+		}
 		chip.mdm = value
 		if value&mdmErase != 0 {
 			chip.mdm &^= mdmErase

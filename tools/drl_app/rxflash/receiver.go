@@ -76,7 +76,7 @@ func (r *Receiver) Close() error {
 // Check connects to the chip and looks at it without changing anything. It can be repeated until
 // the battery is plugged in: that error is ErrNoChip. For a locked chip, the report comes with ErrLocked.
 func (r *Receiver) Check() (Report, error) {
-	r.saved, r.isErased = nil, false
+	r.saved, r.isErased, r.serial = nil, false, ""
 	if err := r.chip.connect(); err != nil {
 		return Report{}, err
 	}
@@ -87,11 +87,32 @@ func (r *Receiver) Check() (Report, error) {
 	if isLocked {
 		return Report{Locked: true, Firmware: Firmware{Kind: FirmwareUnknown, Name: "Locked, cannot be read"}}, ErrLocked
 	}
+	report, err := r.look()
+	if err != nil && !errors.Is(err, ErrWrongChip) {
+		if r.chip.stopCrashing() == nil {
+			report, err = r.look()
+		}
+	}
+	return report, err
+}
+
+func (r *Receiver) look() (Report, error) {
+	var err error
 	if r.serial, err = r.chip.identify(); err != nil {
 		return Report{}, err
 	}
 	firmware, err := r.recognizeQuickly()
 	return Report{ChipSerial: r.serial, Firmware: firmware}, err
+}
+
+// IsStillThere is a quick look at whether the receiver of the last Check is still connected.
+// It can be called every second, unlike Check, which reads a part of the flash.
+func (r *Receiver) IsStillThere() bool {
+	if r.serial == "" {
+		return false
+	}
+	serial, err := r.chip.identify()
+	return err == nil && serial == r.serial
 }
 
 // recognizeQuickly reads only as much of the flash as it needs.

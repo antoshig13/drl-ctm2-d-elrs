@@ -32,6 +32,8 @@ type ReceiverState struct {
 	Problem  string              `json:"problem"`
 }
 
+const maxTroubles = 5
+
 const backupSpace = 2 << 20 // a backup has 512 KB
 
 type command struct{ name, argument string }
@@ -45,6 +47,7 @@ type receiverJob struct {
 	isOpen   bool // the user looks at this half. Until then, no probe is touched
 	probe    rxflash.ProbeInfo
 	receiver *rxflash.Receiver
+	troubles int // failed checks in a row
 	state    ReceiverState
 }
 
@@ -179,7 +182,15 @@ func (job *receiverJob) connect(probe rxflash.ProbeInfo) {
 
 // check runs every second, to notice the battery and pulled wires.
 func (job *receiverJob) check() {
+	if job.state.Step == "ready" && job.receiver.IsStillThere() {
+		return
+	}
 	report, err := job.receiver.Check()
+	if err == nil || errors.Is(err, rxflash.ErrLocked) || errors.Is(err, rxflash.ErrNoChip) {
+		job.troubles = 0
+	} else {
+		job.troubles++
+	}
 	switch {
 	case err == nil:
 		job.show(ReceiverState{Step: "ready", Probe: job.probe.Name, Firmware: report.Firmware, Backups: job.backups()})
@@ -193,7 +204,10 @@ func (job *receiverJob) check() {
 		job.show(ReceiverState{Step: "connecting", Probe: job.probe.Name})
 	case job.isUnplugged():
 		job.disconnect(ReceiverState{Step: "waiting"})
+	case job.troubles < maxTroubles && !errors.Is(err, rxflash.ErrWrongChip): // somebody is still connecting the wires
+		job.show(ReceiverState{Step: "connecting", Probe: job.probe.Name})
 	default:
+		job.troubles = 0
 		job.fail(err)
 	}
 }
