@@ -28,7 +28,7 @@ type ReceiverState struct {
 	Total    int                 `json:"total"`
 	Backup   string              `json:"backup"` // where the old firmware was saved
 	Folder   string              `json:"folder"`
-	Restored bool                `json:"restored"`
+	Restored bool                `json:"restored"` // or being restored
 	Problem  string              `json:"problem"`
 }
 
@@ -259,6 +259,7 @@ func (job *receiverJob) progress(step string, done, total int) {
 
 // work backs up, and then writes. Nothing is written without a backup.
 func (job *receiverJob) work(write func(image *rxflash.Image) error, isRestore bool) {
+	job.state.Restored = isRestore
 	job.app.work(func() {
 		if err := disk.Check(job.folder, backupSpace); err != nil {
 			job.fail(fmt.Errorf("there is not enough space on this computer for the backup: %w. Nothing was changed", err))

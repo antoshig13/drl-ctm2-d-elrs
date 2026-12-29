@@ -194,7 +194,9 @@ function receiverView({ receiver }) {
       const [from, to] = PARTS[receiver.work] ?? [0, 0], part = receiver.total ? receiver.done / receiver.total : 0;
       return { status: receiver.total ? receiver.work : receiver.work.split(".")[0], hint: "Keep the battery and the wires connected",
         progress: from + (to - from) * part, isWiring: !receiver.total,
-        panel: receiver.total ? [...title("Updating your receiver", `Release ${latest}`), ...saved]
+        panel: receiver.total ? [
+          ...receiver.restored ? title("Restoring your receiver", "Earlier firmware") : title("Updating your receiver", `Release ${latest}`),
+          make("p", receiver.restored ? "This can take many minutes." : "This takes a few minutes."), ...saved]
           : [...title("Erasing", "Follow this now"), make("p", make("b", `${receiver.work.replace(/^\w+\. /, "")}.`))] };
     }
     case "done":
