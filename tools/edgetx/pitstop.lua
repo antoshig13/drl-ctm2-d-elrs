@@ -6,6 +6,8 @@
 -- /SCRIPTS/TOOLS/ on the SD card, connect to the receiver, disarm, and start
 -- "DRL OTA Pit Stop" from the Tools page. ENTER starts the update.
 --
+-- It fits any color screen, also an upright one. On a black and white screen it shows only text.
+--
 -- Three quick taps on the checkered gate play a demo: the same flight in 15 seconds, without a
 -- file, a receiver or anything being sent.
 
@@ -222,8 +224,24 @@ local MAGENTA = rgb(0xD0, 0x10, 0xE0)
 local GREEN = rgb(0x2E, 0xE0, 0x50)
 local YELLOW = rgb(0xD0, 0xB0, 0x10)
 
--- Where the course goes, with a gate at most of the points: its number of corners, its size,
--- and the two colors of its frame.
+-- Everything is laid out for 480 x 272 pixels, or for 320 x 480 on an upright screen, and stretched to the
+-- screen of the radio.
+local IS_UPRIGHT = LCD_H > LCD_W
+local IS_ORIGINAL_SIZE = LCD_W == 480 and LCD_H == 272
+local LAYOUT_W, LAYOUT_H = IS_UPRIGHT and 320 or 480, IS_UPRIGHT and 480 or 272
+local COURSE_TOP, COURSE_BOTTOM = IS_UPRIGHT and 58 or 32, IS_UPRIGHT and 404 or 238
+local SCALE = math.min(LCD_W / LAYOUT_W, LCD_H / LAYOUT_H) * (IS_UPRIGHT and 0.8 or 1) -- of the gates and the drone
+
+local function atX(x)
+  return math.floor(x * LCD_W / LAYOUT_W + 0.5)
+end
+
+local function atY(y)
+  return math.floor(y * LCD_H / LAYOUT_H + 0.5)
+end
+
+-- Where the course goes on a screen of 480 x 272, with a gate at most of the points: its number of
+-- corners, its size, and the two colors of its frame.
 local COURSE = {
   { 24, 210 },
   { 84, 196, corners = 4, size = 25, RED, WHITE },
@@ -242,6 +260,21 @@ local COURSE = {
   { 424, 132, corners = 6, size = 36, WHITE, BLACK }, -- the finish
 }
 local STEPS = 10 -- of the drone from one point to the next
+
+-- To the screen of the radio. On an upright one the drone flies up instead of to the right.
+local function placeCourse()
+  for i = 1, #COURSE do
+    local point = COURSE[i]
+    local x, y = point[1], point[2]
+    if IS_UPRIGHT then
+      x, y = (y - 32) * 320 / 206, COURSE_BOTTOM - x * (COURSE_BOTTOM - COURSE_TOP) / 480
+    end
+    point[1], point[2] = x * LCD_W / LAYOUT_W, y * LCD_H / LAYOUT_H
+    if point.size then
+      point.size = point.size * SCALE
+    end
+  end
+end
 
 local track = {} -- x and y of every step
 
@@ -299,36 +332,45 @@ end
 local function drawGate(gate, isPassed)
   local size = gate.size
   if gate.corners == 6 then -- checkered
-    drawRing(gate, size, size - 6, 2, 0)
-    drawRing(gate, size - 6, size - 12, 2, 1)
-    size = size - 6
+    drawRing(gate, size, size - 6 * SCALE, 2, 0)
+    drawRing(gate, size - 6 * SCALE, size - 12 * SCALE, 2, 1)
+    size = size - 6 * SCALE
   elseif gate.corners == 4 then
-    drawRing(gate, size, size - 7, 3, 0)
+    drawRing(gate, size, size - 7 * SCALE, 3, 0)
   else
-    drawRing(gate, size, size - 7, 1, 0)
+    drawRing(gate, size, size - 7 * SCALE, 1, 0)
   end
   if isPassed then
     local light = gate.corners == 6 and GREEN or WHITE
     local lit = { gate[1], gate[2], light, light, corners = gate.corners }
-    drawRing(lit, size - 7, size - 10, 1, 0)
+    drawRing(lit, size - 7 * SCALE, size - 10 * SCALE, 1, 0)
   end
 end
 
 -- The drone from above, turned to where it flies.
 local function drawDrone(x, y, heading, LED)
+  local function at(right, down, along, across)
+    return x + (right * along - down * across) * SCALE, y + (down * along + right * across) * SCALE
+  end
   for arm = 0, 3 do
     local angle = heading + math.pi / 4 + arm * math.pi / 2
     local right, down = math.cos(angle), math.sin(angle)
-    drawQuad(x - down * 2, y + right * 2, x + right * 13 - down * 2, y + down * 13 + right * 2,
-             x + right * 13 + down * 2, y + down * 13 - right * 2, x + down * 2, y - right * 2, LED)
-    lcd.drawCircle(round(x + right * 14), round(y + down * 14), 6, WHITE)
+    local x1, y1 = at(right, down, 0, 2)
+    local x2, y2 = at(right, down, 13, 2)
+    local x3, y3 = at(right, down, 13, -2)
+    local x4, y4 = at(right, down, 0, -2)
+    drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, LED)
+    local motorX, motorY = at(right, down, 14, 0)
+    lcd.drawCircle(round(motorX), round(motorY), round(6 * SCALE), WHITE)
   end
   local right, down = math.cos(heading), math.sin(heading)
-  drawQuad(x + right * 10 - down * 4, y + down * 10 + right * 4,
-           x + right * 10 + down * 4, y + down * 10 - right * 4,
-           x - right * 9 + down * 4, y - down * 9 - right * 4,
-           x - right * 9 - down * 4, y - down * 9 + right * 4, WHITE)
-  lcd.drawFilledCircle(round(x + right * 9), round(y + down * 9), 2, RED)
+  local x1, y1 = at(right, down, 10, 4)
+  local x2, y2 = at(right, down, 10, -4)
+  local x3, y3 = at(right, down, -9, -4)
+  local x4, y4 = at(right, down, -9, 4)
+  drawQuad(x1, y1, x2, y2, x3, y3, x4, y4, WHITE)
+  local noseX, noseY = at(right, down, 9, 0)
+  lcd.drawFilledCircle(round(noseX), round(noseY), math.max(1, round(2 * SCALE)), RED)
 end
 
 local function drawCourse(progress, isThrough)
@@ -339,8 +381,10 @@ local function drawCourse(progress, isThrough)
   local x, y = here[1] + (ahead[1] - here[1]) * part, here[2] + (ahead[2] - here[2]) * part
   local heading = math.atan2(ahead[2] - here[2], ahead[1] - here[1])
 
+  local middle = math.max(1, round(SCALE)) -- of a dot
   for i = 1, #track, 3 do
-    lcd.drawFilledRectangle(round(track[i][1]) - 1, round(track[i][2]) - 1, 3, 3, i < position and CYAN or STRIPE)
+    lcd.drawFilledRectangle(round(track[i][1]) - middle, round(track[i][2]) - middle, 2 * middle + 1, 2 * middle + 1,
+                            i < position and CYAN or STRIPE)
   end
   for i = 1, #COURSE do
     if COURSE[i].corners then
@@ -371,27 +415,62 @@ local function describe()
   return progress, isDone, "RX firmware updater", message, isFinished and "Press RTN" or "Keep the power on"
 end
 
--- The button at the bottom right, on radios with a touch screen.
-local START = { x = 336, y = 239, w = 140, h = 30 }
+-- The button at the bottom, on radios with a touch screen.
+local START = IS_UPRIGHT and { x = atX(8), y = atY(440), w = atX(304), h = atY(34) }
+              or { x = atX(336), y = atY(239), w = atX(140), h = atY(30) }
 
-local function drawOnBigScreen()
+-- On other screens than the original the fonts have other sizes too: takes a smaller one, or in the end shortens the
+-- text, when it is wider than "w", and puts it in the middle of the height "h".
+local function drawTextIn(x, y, w, h, offset, text, font, align)
+  if not IS_ORIGINAL_SIZE then
+    local width, height = lcd.sizeText(text, font)
+    for _, smaller in ipairs({ SMLSIZE, TINSIZE or SMLSIZE }) do
+      if width > w or height > h then
+        font = smaller -- BOLD is a font of its own, not to be added to a size
+        width, height = lcd.sizeText(text, font)
+      end
+    end
+    local short = text
+    while width > w and #short > 1 do
+      short = string.sub(short, 1, -2)
+      text = short .. ".."
+      width = lcd.sizeText(text, font)
+    end
+    offset = math.max(0, math.floor((h - height) / 2))
+  end
+  local anchor = align == CENTER and x + math.floor(w / 2) or align == RIGHT and x + w or x
+  lcd.drawText(anchor, y + offset, text, (align or 0) + font + WHITE)
+end
+
+local function drawOnColorScreen()
   local progress, isThrough, headline, text, hint = describe()
+  local header, edge, lean, stripe = atY(32), atX(272), atX(14), atX(16)
   lcd.clear(BACKGROUND)
-  lcd.drawFilledRectangle(272, 0, LCD_W - 272, 32, DARK_RED)
-  lcd.drawFilledTriangle(272, 0, 272, 31, 258, 31, DARK_RED)
-  lcd.drawFilledTriangle(256, 0, 271, 0, 257, 31, STRIPE)
-  lcd.drawFilledTriangle(256, 0, 257, 31, 242, 31, STRIPE)
-  lcd.drawFilledTriangle(8, 16, 24, 9, 24, 23, RED)
-  lcd.drawText(32, 6, "DRL OTA Pit Stop", BOLD + WHITE)
-  lcd.drawText(LCD_W - 8, 6, headline, RIGHT + WHITE)
-  drawCourse(progress, isThrough)
-  lcd.drawFilledTriangle(10, 246, 10, 260, 22, 253, RED)
-  lcd.drawText(30, 244, text, WHITE)
-  if step == waitForStart and not isFinished and not demoSince then
-    lcd.drawFilledRectangle(START.x, START.y, START.w, START.h, DARK_RED)
-    lcd.drawText(START.x + 70, 244, hint, CENTER + WHITE)
+  lcd.drawFilledRectangle(edge, 0, LCD_W - edge, header, DARK_RED)
+  lcd.drawFilledTriangle(edge, 0, edge, header - 1, edge - lean, header - 1, DARK_RED)
+  lcd.drawFilledTriangle(edge - stripe, 0, edge - 1, 0, edge - lean - 1, header - 1, STRIPE)
+  lcd.drawFilledTriangle(edge - stripe, 0, edge - lean - 1, header - 1, edge - lean - stripe, header - 1, STRIPE)
+  lcd.drawFilledTriangle(atX(8), atY(16), atX(24), atY(9), atX(24), atY(23), RED)
+  if IS_UPRIGHT then
+    drawTextIn(atX(32), 0, atX(200), header, 0, "DRL OTA Pit Stop", BOLD)
+    drawTextIn(atX(8), header, atX(304), atY(22), 0, headline, 0)
   else
-    lcd.drawText(LCD_W - 8, 244, hint, RIGHT + WHITE)
+    drawTextIn(atX(32), 0, atX(208), header, 6, "DRL OTA Pit Stop", BOLD)
+    drawTextIn(atX(280), 0, atX(472) - atX(280), header, 6, headline, 0, RIGHT)
+  end
+  drawCourse(progress, isThrough)
+
+  local isStart = step == waitForStart and not isFinished and not demoSince
+  local top = COURSE_BOTTOM
+  lcd.drawFilledTriangle(atX(10), atY(top + 8), atX(10), atY(top + 22), atX(22), atY(top + 15), RED)
+  drawTextIn(atX(30), atY(top), atX(IS_UPRIGHT and 282 or 300), atY(30), 6, text, 0)
+  if isStart then
+    lcd.drawFilledRectangle(START.x, START.y, START.w, START.h, DARK_RED)
+    drawTextIn(START.x, START.y, START.w, START.h, 5, hint, 0, CENTER)
+  elseif IS_UPRIGHT then
+    drawTextIn(START.x, START.y, START.w, START.h, 0, hint, 0, CENTER)
+  else
+    drawTextIn(START.x, atY(top), atX(472) - START.x, atY(30), 6, hint, 0, RIGHT)
   end
 end
 
@@ -418,7 +497,7 @@ end
 
 local function isAtFinish(x, y)
   local gate = COURSE[#COURSE]
-  return math.abs(x - gate[1]) <= gate.size + 6 and math.abs(y - gate[2]) <= gate.size + 6
+  return math.abs(x - gate[1]) <= gate.size + 6 * SCALE and math.abs(y - gate[2]) <= gate.size + 6 * SCALE
 end
 
 -- Returns true to leave the script.
@@ -452,6 +531,7 @@ end
 
 local function init()
   makeCrcTable()
+  placeCourse()
   makeTrack()
   file = io.open(IMAGE_PATH, "r")
   if file then
@@ -474,8 +554,8 @@ local function run(event, touchState)
   if handleEvent(event, touchState) then
     return 1
   end
-  if LCD_W == 480 and LCD_H == 272 then
-    drawOnBigScreen()
+  if lcd.RGB then
+    drawOnColorScreen()
   else
     drawOnSmallScreen()
   end

@@ -106,7 +106,7 @@ flowchart LR
 
 - **Receiver:** the DRL CTM2-D board (from the DRL Racer4) with an NXP **MK22FN512CAP12** chip and a Semtech **SX1262** radio. Don't flash any other board, because the wiring will differ.
 - **Transmitter:** a 900 MHz module with **ELRS 4.x**, set to **FCC915**. ELRS 3.x and 2.4 GHz modules won't connect. Only transmit on 915 MHz where it is allowed.
-- **Radio:** any EdgeTX radio for flying. The video script needs a color screen of 480 x 272 and EdgeTX 2.6 or newer, like the RadioMaster TX16S.
+- **Radio:** any EdgeTX radio for flying. The video script needs a color screen and EdgeTX 2.6 or newer. It fits itself to the size of the screen, also an upright one. Only the RadioMaster TX16S with 480 x 272 pixels has been tested for real, other sizes only on a computer.
 - **Debug probe:** an SWD probe that pyOCD supports, such as a CMSIS-DAP probe, ST-Link or J-Link.
 - **Drone battery:** the board is powered from the drone while you flash it.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.

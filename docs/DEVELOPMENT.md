@@ -179,7 +179,7 @@ Not implemented: antenna diversity, Gemini, MAVLink, PWM outputs.
 
     make test                                  # needs only gcc
     make -C tests ELRS=<ExpressLRS clone>      # compares with the original code
-    make -C tests uploaders                    # needs: pip install lupa
+    make -C tests uploaders                    # needs: pip install lupa pillow
     make -C tests race-deck                   # needs: pip install lupa
     make -C tests emulator ELRS=<clone>        # needs: pip install unicorn; run `make` first
 

@@ -52,7 +52,7 @@ Without the last one, the picture comes back on the real drone after a moment of
 
 **From the radio:** copy `tools/edgetx/racedeck.lua` to `/SCRIPTS/TOOLS/` and
 `tools/edgetx/drone.png` to `/SCRIPTS/RACEDECK/` on the SD card, and start *DRL Race Deck* from
-the Tools page. It needs a color screen of 480 x 272, like the TX16S, and EdgeTX 2.6 or newer. Yellow is on
+the Tools page. It needs a color screen of any size and EdgeTX 2.6 or newer. Yellow is on
 its way, green is confirmed by the VTX. *Telem Ratio* in the ELRS script must not be off. An answer takes a few
 seconds, because telemetry is slow at 100 Hz; a ratio like 1:8 makes it faster.
 
