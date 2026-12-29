@@ -39,6 +39,7 @@ var (
 	hidProduct       = hidLib.NewProc("HidD_GetProductString")
 	hidPreparsed     = hidLib.NewProc("HidD_GetPreparsedData")
 	hidFreePreparsed = hidLib.NewProc("HidD_FreePreparsedData")
+	hidFlushQueue    = hidLib.NewProc("HidD_FlushQueue")
 	hidCaps          = hidLib.NewProc("HidP_GetCaps")
 
 	createEvent         = kernel.NewProc("CreateEventW")
@@ -372,6 +373,7 @@ func openHid(path string) (usbPort, error) {
 		_ = port.close()
 		return nil, errors.New("this probe has no usable connection")
 	}
+	_, _, _ = hidFlushQueue.Call(uintptr(file)) // answers that another program did not wait for
 	return port, nil
 }
 
