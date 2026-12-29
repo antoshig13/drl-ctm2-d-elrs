@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>DRL Pit Crew</title>
+<style>
+  /* After the posters of DRL's pilots: a dark studio, tall slanted capitals over a white label, and tubes of light. */
+  @font-face { font-family: "League Gothic"; src: url(/fonts/league-gothic.woff2); }
+  @font-face { font-family: "Krona One"; src: url(/fonts/krona-one.woff2); }
+  :root { --black: #0b1015; --light: #ff1f3d; --green: #2ee050; --dark: #1c242c; --soft: #9fabb6; }
+  body.good { --light: var(--green); }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--black); color: #fff; font: 16px/1.5 "Segoe UI", system-ui, "DejaVu Sans", sans-serif;
+         height: 100vh; min-width: 640px; display: grid; grid-template-rows: auto 1fr auto; padding: 0 64px; position: relative; }
+  body::before, body::after { content: ""; position: fixed; width: 5px; border-radius: 3px; background: var(--light);
+                              box-shadow: 0 0 22px 2px var(--light); transition: background .4s, box-shadow .4s; }
+  body::before { left: 22px; top: 40px; height: 34vh; }
+  body::after { right: 22px; bottom: 60px; height: 34vh; }
+  h1, nav button, .label { font: 11px/1 "Krona One", "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: .02em; }
+  header { display: flex; align-items: center; gap: 34px; height: 76px; }
+  h1 { padding-right: 24px; position: relative; }
+  h1::after { content: ""; position: absolute; right: 0; top: 0; border: 5px solid transparent; border-right: 15px solid var(--light); border-left: 0; }
+  nav { display: flex; gap: 28px; flex: 1; }
+  .release { color: var(--soft); font-size: 14px; }
+  button { font: inherit; font-weight: 600; color: #fff; background: var(--dark); border: 0; cursor: pointer; padding: 11px 24px; }
+  button:hover { background: #2b3641; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  button.go { color: var(--black); background: #fff; }
+  button.go:hover { background: #d5dde4; }
+  nav button, button.plain, .release button { background: none; color: var(--soft); padding: 11px 4px; }
+  nav button:hover, button.plain:hover, .release button, nav button[aria-selected=true] { color: #fff; }
+  .release button { text-decoration: underline; }
+  nav button[aria-selected=true] { box-shadow: 0 3px 0 -1px var(--light); }
+  button:disabled { opacity: .45; cursor: default; }
+  main { min-height: 0; overflow: auto; padding: 22px 6px 16px 0; display: flex; gap: 48px; }
+  #content { flex: 1; min-width: 0; }
+  #wiring { height: 100%; max-height: 390px; min-height: 260px; max-width: 42%; object-fit: contain; object-position: top; }
+  h2 { font: 400 82px/.88 "League Gothic", Impact, sans-serif; text-transform: uppercase; letter-spacing: -.01em; text-wrap: balance;
+       transform: skewX(-8deg); transform-origin: 0 100%; padding-top: 6px;
+       background: linear-gradient(#fff 55%, #7d8b98); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .label { display: inline-block; background: #fff; color: var(--black); padding: 7px 10px; margin: 10px 0 24px; }
+  p, ol { max-width: 58ch; }
+  p + p, ol + p { margin-top: 12px; }
+  ol { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 8px; }
+  ol li { counter-increment: step; padding-left: 28px; position: relative; }
+  ol li::before { content: counter(step); position: absolute; left: 0; color: var(--light); font-weight: 700; }
+  ul { padding: 6px 0 0; list-style: none; font-size: 14px; color: var(--soft); }
+  li, .path { overflow-wrap: anywhere; }
+  .soft, .path { color: var(--soft); }
+  .path { font-size: 14px; margin-top: 14px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  details { margin-top: 16px; }
+  .buttons + details { margin-top: 24px; }
+  summary { cursor: pointer; color: var(--soft); }
+  details .buttons { margin-top: 10px; }
+  details button { font-size: 14px; }
+  label { display: flex; gap: 10px; margin-top: 18px; align-items: baseline; }
+  input { accent-color: var(--light); width: 17px; height: 17px; flex: none; }
+  footer { padding-bottom: 30px; min-height: 76px; }
+  .line { display: flex; justify-content: space-between; gap: 20px; }
+  .line span:last-child { color: var(--soft); }
+  .bar { height: 5px; border-radius: 3px; margin-top: 12px; background: var(--dark); }
+  .bar div { height: 100%; width: 0; border-radius: 3px; background: var(--light); box-shadow: 0 0 18px 1px var(--light); transition: width .25s linear; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header>
+  <h1>DRL Pit Crew</h1>
+  <nav role="tablist">
+    <button role="tab" id="receiver-tab">1 Receiver</button>
+    <button role="tab" id="radio-tab">2 Radio</button>
+  </nav>
+  <div class="release" id="release"></div>
+</header>
+<main>
+  <section id="content" aria-live="polite"></section>
+  <img id="wiring" hidden alt="The pads on the edge of the receiver, from the top: VTref, SWDIO, GND, SWCLK, GND, and at the bottom nReset">
+</main>
+<footer>
+  <div class="line"><span id="status" role="status"></span><span id="hint"></span></div>
+  <div class="bar" id="bar" role="progressbar" aria-label="Progress"><div></div></div>
+</footer>
+
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("token");
+const get = id => document.getElementById(id);
+get("wiring").src = `/wiring.jpg?token=${token}`;
+let state = null, tab = "receiver", isLost = false;
+
+// Text from the SD card and the chip only ever becomes text, never HTML.
+function make(tag, content, properties = {}) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...[content].flat().filter(part => part !== null && part !== undefined));
+  return element;
+}
+const act = (path, argument = "") =>
+  fetch(`${path}?argument=${encodeURIComponent(argument)}`, { method: "POST", headers: { "X-Token": token } });
+const steps = texts => make("ol", texts.map(text => make("li", text)));
+function open(name) {
+  tab = name;
+  act("/open", name);
+  show();
+}
+const button = (text, action, className = "", more = {}) => make("button", text, { onclick: action, className, ...more });
+const nameOf = path => path.split("/").pop();
+// The files of a package, short: the pilots only by their names.
+function packed(paths) {
+  const pilots = (paths ?? []).filter(path => /^SCRIPTS\/RACEDECK\/.+\//.test(path));
+  const others = (paths ?? []).filter(path => !pilots.includes(path)).map(nameOf);
+  return pilots.length ? [...others, `Pilots: ${pilots.map(path => nameOf(path).replace(/\.\w+$/, "")).join(", ")}`] : others;
+}
+const fold = (title, ...content) => make("details", [make("summary", title), ...content]);
+const list = (title, names) => names?.length ? [fold(title, make("ul", names.map(name => make("li", name))))] : [];
+const buttons = (...content) => make("div", content, { className: "buttons" });
+
+// The title, and the label below it with what is on the device and what comes.
+const title = (text, label) => [make("h2", text), make("div", label, { className: "label" })];
+const versions = (before, latest) =>
+  !before ? `Release ${latest}` : before === latest ? `Release ${latest}, the latest` : `${before === "older" ? "Older version" : before} \u2192 ${latest}`;
+
+// Each view is what to show: the panel, the status at the bottom, and from 0 to 1 how full the bar is, if there is one.
+function radioView({ radio, release }) {
+  const again = () => act("/radio/install", radio.place);
+  switch (radio.step) {
+    case "choose":
+      return { status: "Choose a radio", panel: [...title("Which radio?", "More than one is connected"), buttons(...radio.choices.map(({ name, place }) =>
+        button(`${name}, drive ${place}`, () => act("/radio/install", place))))] };
+    case "installing":
+      return { status: nameOf(radio.file) || "Checking the SD card", hint: "Don't unplug the radio", progress: radio.done / (radio.total || 1),
+        panel: title(`Updating your ${radio.name}`, versions(radio.before, release.version)) };
+    case "done": {
+      const { written, removed, moved, kept, noRoom } = radio.report;
+      return { status: "Done", hint: radio.ejected ? "You can unplug the radio" : "", progress: 1, panel: [
+        ...title(written || removed || moved ? `Your ${radio.name} is ready` : `Your ${radio.name} is up to date`,
+                 versions(radio.before, release.version)),
+        radio.ejected ? null : make("p", `Eject the drive ${radio.place} on this computer, then unplug the radio.`),
+        noRoom ? make("p", "The SD card had no room for the pilots' pictures, so Race Deck shows their colors instead. To get the pictures, make room and connect the radio again.") : null,
+        make("p", ["On the radio, open ", make("b", "SYS > Tools > DRL Race Deck"), "."]),
+        ...list("Copied", packed(written)), ...list("Older versions deleted", removed?.map(nameOf)),
+        ...list("Pilots moved to the right folder", moved), ...list("Your own files, left as they are", kept)] };
+    }
+    case "failed":
+      return { status: "Not updated", panel: [...title("That didn't work", radio.name), make("p", radio.problem), buttons(button("Try again", again))] };
+    default:
+      return { status: release.version ? "Waiting for the radio" : "Looking for the latest version", panel: [
+        ...title("Connect your radio", "Step 2 of 2"),
+        steps(["Switch it on.", "Plug it into this computer with a USB cable.", "On its screen, choose USB Storage (SD)."]),
+        make("p", "It updates by itself. Your own pilots and scripts stay.", { className: "soft" })] };
+  }
+}
+
+const PARTS = { // of the whole bar
+  "Reading the old firmware": [0, .2], "Checking the backup": [.2, .4], "Comparing": [.4, .45], "Flashing": [.45, .85],
+  "Checking the new firmware": [.85, 1] };
+
+function receiverView({ receiver }) {
+  const { firmware, latest } = receiver;
+  const send = (name, argument) => () => act(`/receiver/${name}`, argument);
+  const toRadio = (text, className) => button(text, () => open("radio"), className);
+  const saved = receiver.backup ? [make("p", `Backup: ${receiver.backup}`, { className: "path" })] : [];
+  const probe = receiver.probe;
+  switch (receiver.step) {
+    case "choose":
+      return { status: "Choose a probe", panel: [...title("Your debug probe", "Step 1 of 2"),
+        ...receiver.probes.filter(({ problem }) => problem).map(({ name, problem }) => make("p", [make("b", name), `: ${problem}.`])),
+        buttons(...receiver.probes.filter(({ problem }) => !problem).map(({ id, name }) => button(name, send("choose", id))),
+                toRadio("Skip to the radio", "plain"))] };
+    case "connecting":
+      return { status: "Waiting for the receiver", hint: probe, isWiring: true, panel: [...title("No answer yet", "The probe works"),
+        steps(["Plug the battery into the drone.", "Check the wires SWDIO, SWCLK and GND."])] };
+    case "ready": {
+      const isUnknown = firmware.kind === "unknown", isSame = firmware.version === latest;
+      return { status: "Receiver found", hint: probe, isGood: isSame, panel: [
+        ...title(isUnknown ? "Is this really a CTM2-D?" : isSame ? "Your receiver is up to date" : "Receiver connected",
+                 isSame ? firmware.name : `${firmware.name} \u2192 ${latest}`),
+        make("p", isUnknown ? "Its firmware is neither DRL's nor DRL Racer4 Reborn. On another board, this firmware will not work."
+          : firmware.kind === "broken" ? "Flashing was interrupted the last time. Flash it again to repair it."
+          : "The old firmware is saved on this computer first."),
+        buttons(button(isSame ? "Flash it again" : `Back up and flash ${latest}`, send("flash", isUnknown ? "unknown" : ""), isSame ? "" : "go"),
+                toRadio(isSame ? "Next: the radio" : "Skip to the radio", isSame ? "go" : "plain")),
+        ...!receiver.backups.length ? [] : [fold("Put an earlier firmware back",
+          buttons(...receiver.backups.map(name => button(name, send("restore", name)))))]] };
+    }
+    case "locked":
+      return { status: "The chip is locked", hint: probe, panel: [...title("This chip is locked", "No backup possible"),
+        make("p", "Its firmware can't be read or saved. Flashing erases the whole chip, and the old firmware is lost for good."),
+        make("p", "Keep a wire ready: you may be asked to connect the pad nReset to GND."),
+        make("label", [make("input", [], { type: "checkbox", onchange: event => {
+          get("erase").disabled = !event.target.checked; } }), "Erase it. I don't need the old firmware."]),
+        buttons(button(`Erase and flash ${latest}`, send("erase", "ERASE THE LOCKED CHIP"), "", { id: "erase", disabled: true }),
+                toRadio("Skip to the radio", "plain"))] };
+    case "working": {
+      const [from, to] = PARTS[receiver.work] ?? [0, 0], part = receiver.total ? receiver.done / receiver.total : 0;
+      return { status: receiver.total ? receiver.work : receiver.work.split(".")[0], hint: "Keep the battery and the wires connected",
+        progress: from + (to - from) * part, isWiring: !receiver.total,
+        panel: receiver.total ? [
+          ...receiver.restored ? title("Restoring your receiver", "Earlier firmware") : title("Updating your receiver", `Release ${latest}`),
+          make("p", receiver.restored ? "This can take many minutes." : "This takes a few minutes."), ...saved]
+          : [...title("Erasing", "Follow this now"), make("p", make("b", `${receiver.work.replace(/^\w+\. /, "")}.`))] };
+    }
+    case "done":
+      return { status: "Done", progress: 1, panel: [
+        ...title(receiver.restored ? "Earlier firmware is back" : "Your receiver is ready", receiver.restored ? "Restored" : `Release ${latest}`),
+        steps(["Unplug the battery.", "Remove the wires of the probe.", "Plug the battery in again."]), ...saved,
+        buttons(toRadio("Next: the radio", "go"), button("Flash another receiver", send("again"), "plain"))] };
+    case "failed":
+      return { status: "Not finished", panel: [...title("That didn't work", "Receiver"), make("p", receiver.problem), ...saved,
+        buttons(button("Try again", send("again")), toRadio("Skip to the radio", "plain"))] };
+    default:
+      return { status: "Waiting for the probe", isWiring: true, panel: [...title("Connect your receiver", "Step 1 of 2"), steps([
+        "Take the propellers off, and fit all antennas.",
+        "Connect the probe's SWDIO, SWCLK and GND as in the picture. Leave its 3.3 V and 5 V output unconnected.",
+        "Plug the probe into this computer, and the battery into the drone."]),
+        buttons(toRadio("Skip to the radio", "plain"))] };
+  }
+}
+
+let shown = "";
+function show() {
+  if (!state) return;
+  const view = isLost ? { status: "Closed", panel: [...title("The program was closed", "DRL Pit Crew"),
+                    make("p", "Close this window, and start DRL Pit Crew again.")] }
+                : tab === "radio" ? radioView(state) : receiverView(state);
+  const { version, note, newApp } = state.release;
+  const headline = [version ? `Release ${version}` : "Looking for updates", newApp ? "app" : ""].join("|");
+  if (get("release").dataset.shown !== headline) {
+    get("release").dataset.shown = headline;
+    get("release").replaceChildren(headline.split("|")[0], ...newApp ? [button("Get the new app", () => act("/releases"))] : []);
+  }
+  get("status").textContent = view.status;
+  const isNext = tab === "receiver" && state.radio.step === "found" && !isLost;
+  get("hint").textContent = (isNext && view.progress === undefined ? `Your ${state.radio.name} is connected. It comes next` : view.hint) ?? (note && !isLost ? note : "");
+  for (const name of ["radio", "receiver"]) get(`${name}-tab`).setAttribute("aria-selected", name === tab);
+  get("wiring").hidden = !view.isWiring;
+  get("bar").hidden = view.progress === undefined;
+  document.body.classList.toggle("good", !!view.isGood || view.progress === 1);
+  get("bar").ariaValueNow = Math.round(100 * (view.progress ?? 0));
+  get("bar").firstElementChild.style.width = `${100 * (view.progress ?? 0)}%`;
+  const panel = make("div", view.panel);
+  if (panel.innerHTML !== shown) { // or a button would lose the focus
+    shown = panel.innerHTML;
+    get("content").replaceChildren(...panel.childNodes);
+  }
+}
+for (const name of ["radio", "receiver"]) get(`${name}-tab`).onclick = () => open(name);
+
+const events = new EventSource(`/state?token=${token}`);
+events.onopen = () => act("/open", tab);
+events.onmessage = event => { isLost = false; state = JSON.parse(event.data); show(); };
+events.onerror = () => { isLost = true; show(); };
+</script>
