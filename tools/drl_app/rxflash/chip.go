@@ -75,7 +75,7 @@ const (
 var ErrLocked = errors.New("the chip is locked. Its firmware cannot be read out, so it cannot be backed up")
 
 // ErrWrongChip means that this is not the chip of the receiver.
-var ErrWrongChip = errors.New("this is not the receiver's chip")
+var ErrWrongChip = errors.New("this is not the chip of a CTM2-D receiver, so nothing was changed. Check where the probe is connected")
 
 var errProtected = errors.New("parts of the flash are write protected, so this receiver cannot be flashed here")
 

@@ -23,6 +23,7 @@ type RadioState struct {
 	Report  *radio.Report `json:"report"`
 	Ejected bool          `json:"ejected"`
 	Problem string        `json:"problem"`
+	IsGone  bool          `json:"isGone"` // it was unplugged during the installation
 	Choices []Choice      `json:"choices"`
 }
 
@@ -111,7 +112,8 @@ func (job *radioJob) look(chosen string) {
 		job.app.change(func(state *State) { state.Radio = RadioState{Step: "choose", Choices: choices} })
 	case len(cards) == 0:
 		job.app.change(func(state *State) {
-			if state.Radio.Step != "done" { // that stays, because the radio is meant to be unplugged then
+			// "done" stays, because the radio is meant to be unplugged then. And why it stopped, when it was unplugged too early.
+			if state.Radio.Step != "done" && !state.Radio.IsGone {
 				state.Radio = RadioState{Step: "waiting"}
 			}
 		})
@@ -152,6 +154,9 @@ func (job *radioJob) install(card *radio.Card, isAsked bool) {
 		case errors.Is(err, radio.ErrNewer):
 			fail("The radio already has a newer version than " + pack.Version + ". Nothing was changed. " +
 				"Connect this computer to the internet to get the latest one.")
+		case err != nil && radio.OpenCard(card.Root) == nil:
+			found.IsGone = true
+			fail("The radio was unplugged before the update was finished. Connect it again, and the update starts over by itself.")
 		case err != nil:
 			fail("It stopped before it was finished: " + err.Error() + ". Check that the SD card is not full or locked, then try again.")
 		case isBack && report.IsEmpty():

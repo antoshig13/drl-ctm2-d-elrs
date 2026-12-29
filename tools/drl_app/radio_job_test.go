@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"drlapp/radio"
@@ -51,6 +52,17 @@ func TestRadiosAreInstalledOnce(t *testing.T) {
 	check("", "failed")
 	disconnect("small")
 	check("", "waiting")
+
+	connect("pulled", "tx16s")
+	pulled := job.cards()[0]
+	disconnect("pulled")
+	os.WriteFile(filepath.Join(folder, "pulled"), nil, 0o644) // so that nothing can be written there
+	job.install(pulled, false)
+	if state := check("", "failed"); !state.IsGone || !strings.Contains(state.Problem, "unplugged") {
+		t.Error(state)
+	}
+	check("", "failed") // until a radio is connected again
+	os.Remove(filepath.Join(folder, "pulled"))
 
 	connect("two", "tx15")
 	connect("three", "tx16s")

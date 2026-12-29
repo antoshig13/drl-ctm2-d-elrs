@@ -29,6 +29,12 @@ func newReceiverTest(t *testing.T, receiver string) *receiverTest {
 // do presses a button, or lets a second pass, and expects a step.
 func (test *receiverTest) do(name, argument, step string) ReceiverState {
 	test.Helper()
+	if name == "open" {
+		test.job.isOpen.Store(argument == "receiver")
+		if step == "waiting" && argument == "receiver" {
+			return test.job.state // the next second connects
+		}
+	}
 	test.job.handle(command{name, argument})
 	if test.job.state.Step != step {
 		test.Fatalf("%q instead of %q after %q: %+v", test.job.state.Step, step, name, test.job.state)
@@ -93,6 +99,30 @@ func TestUnknownFirmwareNeedsAnAnswer(t *testing.T) {
 		t.Error("it started without the answer")
 	}
 	test.do("flash", rxflash.FirmwareUnknown, "done")
+}
+
+func TestManyClicksDuringAJob(t *testing.T) {
+	test := newReceiverTest(t, rxflash.SimulatedDRL)
+	for range 50 {
+		test.job.open("receiver")
+		test.job.open("radio")
+	}
+	test.job.open("receiver")
+	if !test.job.isOpen.Load() {
+		t.Error("the last click was lost")
+	}
+}
+
+func TestWhatCanBePutBack(t *testing.T) {
+	test := newReceiverTest(t, rxflash.SimulatedDRL)
+	for _, name := range []string{"rx-1234ABCD-drl-2026-01-01-101010.bin", "rx-1234ABCD-reborn-9.0.0-2026-01-01-101010.bin",
+		"rx-1234ABCD-empty-2026-01-01-101010.bin", "rx-1234ABCD-broken-2026-01-01-101010.bin", "other.bin"} {
+		os.WriteFile(filepath.Join(test.job.folder, name), nil, 0o644)
+	}
+	test.do("open", "receiver", "waiting")
+	if state := test.do("", "", "ready"); len(state.Backups) != 2 || len(state.Serial) != 8 || state.IsNewer {
+		t.Error(state)
+	}
 }
 
 func TestLockedChipNeedsAnAnswer(t *testing.T) {

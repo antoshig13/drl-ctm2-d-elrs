@@ -122,6 +122,9 @@ class EdgeTx(Screen):
     def start(self):
         self.script.init()
         self.script.run(0)
+        self.script.run(ENTER)  # a double press in the menu
+        self.receiver.pass_time(1)
+        self.script.run(0)
         assert not self.receiver.requests, "nothing is sent before ENTER"
         self.script.run(ENTER)
 
@@ -232,8 +235,29 @@ def test_demo(library):
 
     radio = EdgeTx(Receiver(library, 0), make_image())
     radio.script.init()
-    radio.tap(400, 250)
+    radio.tap(400, 250, wait_s=1)
     assert "Keep the power on" in radio.texts(), "the button starts it too"
+
+
+def test_leaving_an_update(library):
+    receiver, image = Receiver(library, 0), make_image()
+    radio = EdgeTx(receiver, image)
+    radio.start()
+    for _ in range(200):
+        receiver.pass_time(0.03)
+        assert radio.script.run(0) == 0
+    assert radio.script.run(EXIT) == 0 and "RTN again: stop" in radio.texts()
+    receiver.pass_time(4)
+    radio.script.run(0)
+    assert "Keep the power on" in radio.texts() and radio.script.run(EXIT) == 0, "that was too long ago"
+    receiver.pass_time(1)
+    assert radio.script.run(EXIT) == 1
+
+
+def test_module_without_crsf(library):
+    radio = EdgeTx(Receiver(library, 0), make_image())
+    radio.lua.globals().crossfireTelemetryPush = lambda *_: None
+    assert "not set to CRSF" in radio.run()
 
 
 def test_edgetx_script_on_a_small_screen(library):
@@ -308,7 +332,7 @@ def test_edgetx_script_reports_errors(library):
 def main():
     random.seed(1)
     for test in (test_usb_uploader, test_usb_uploader_reports_errors, test_edgetx_script,
-                 test_drone_flies_the_course, test_demo, test_edgetx_script_on_a_small_screen,
+                 test_drone_flies_the_course, test_demo, test_leaving_an_update, test_module_without_crsf, test_edgetx_script_on_a_small_screen,
                  test_other_screens, test_edgetx_script_reports_errors):
         test(sys.argv[1])
         print("ok", test.__name__)

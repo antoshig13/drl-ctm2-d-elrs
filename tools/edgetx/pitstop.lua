@@ -37,6 +37,8 @@ local ASSUME_RESTARTED_AFTER = 1000
 local DEMO_LASTS = 1500
 local TAPS_FOR_DEMO = 3
 local NEXT_TAP_WITHIN = 100
+local NO_START_WITHIN = 80    -- of opening, or a double press in the Tools menu starts an update
+local PRESS_AGAIN_WITHIN = 300
 
 local file
 local imageSize = 0
@@ -54,6 +56,8 @@ local isFinished = false
 local isDone = false           -- finished, and it worked
 
 local demoSince               -- when the demo has started, nil without one
+local openedTime = 0
+local askedToStop             -- when RTN was pressed during an update, nil when that is over
 local gateTaps = 0
 local lastTapTime = 0
 
@@ -99,7 +103,11 @@ end
 local function send(payload)
   table.insert(payload, 1, THIS_SCRIPT)
   table.insert(payload, 1, RECEIVER)
-  return crossfireTelemetryPush(FRAME_TYPE, payload)
+  local isQueued = crossfireTelemetryPush(FRAME_TYPE, payload)
+  if isQueued == nil then
+    stop("The radio's module is not set to CRSF")
+  end
+  return isQueued
 end
 
 local function blockCount()
@@ -120,7 +128,7 @@ local function finishUpdate()
   finishSince = finishSince or getTime()
   sendRepeatedly({ FINISH })
   if getTime() - finishSince > ASSUME_RESTARTED_AFTER then
-    stop("No answer. Check the firmware version in the ELRS script")
+    stop("No answer. Check its version in ELRS")
   end
 end
 
@@ -401,6 +409,10 @@ local function demoProgress()
   return math.min((getTime() - demoSince) / DEMO_LASTS, 1)
 end
 
+local function isAskedToStop()
+  return askedToStop ~= nil and getTime() - askedToStop <= PRESS_AGAIN_WITHIN
+end
+
 -- Of the update or of the demo: from 0 to 1, whether it is through the finish, a headline, and
 -- the texts at the bottom.
 local function describe()
@@ -411,33 +423,34 @@ local function describe()
   elseif step == waitForStart then
     return 0, false, "RX firmware updater", message, "ENTER: start"
   end
+  local hint = isFinished and "Press RTN" or isAskedToStop() and "RTN again: stop" or "Keep the power on"
   local progress = isDone and 1 or imageSize > 0 and step ~= readFile and confirmedBlocks / blockCount() or 0
-  return progress, isDone, "RX firmware updater", message, isFinished and "Press RTN" or "Keep the power on"
+  return progress, isDone, "RX firmware updater", message, hint
 end
 
 -- The button at the bottom, on radios with a touch screen.
 local START = IS_UPRIGHT and { x = atX(8), y = atY(440), w = atX(304), h = atY(34) }
               or { x = atX(336), y = atY(239), w = atX(140), h = atY(30) }
 
--- On other screens than the original the fonts have other sizes too: takes a smaller one, or in the end shortens the
--- text, when it is wider than "w", and puts it in the middle of the height "h".
+-- Takes a smaller font, or in the end shortens the text, when it is wider than "w". On other screens than the original
+-- the fonts have other sizes too, so there it also has to fit into the height "h", and gets into the middle of it.
 local function drawTextIn(x, y, w, h, offset, text, font, align)
-  if not IS_ORIGINAL_SIZE then
-    local width, height = lcd.sizeText(text, font)
-    for _, smaller in ipairs({ SMLSIZE, TINSIZE or SMLSIZE }) do
-      if width > w or height > h then
-        font = smaller -- BOLD is a font of its own, not to be added to a size
-        width, height = lcd.sizeText(text, font)
-      end
+  local width, height = lcd.sizeText(text, font)
+  local wantedHeight = height
+  local limit = IS_ORIGINAL_SIZE and w + 16 or w -- there is some room between the texts
+  for _, smaller in ipairs({ SMLSIZE, TINSIZE or SMLSIZE }) do
+    if width > limit or height > h and not IS_ORIGINAL_SIZE then
+      font = smaller -- BOLD is a font of its own, not to be added to a size
+      width, height = lcd.sizeText(text, font)
     end
-    local short = text
-    while width > w and #short > 1 do
-      short = string.sub(short, 1, -2)
-      text = short .. ".."
-      width = lcd.sizeText(text, font)
-    end
-    offset = math.max(0, math.floor((h - height) / 2))
   end
+  local short = text
+  while width > limit and #short > 1 do
+    short = string.sub(short, 1, -2)
+    text = short .. ".."
+    width = lcd.sizeText(text, font)
+  end
+  offset = IS_ORIGINAL_SIZE and offset + math.floor((wantedHeight - height) / 2) or math.max(0, math.floor((h - height) / 2))
   local anchor = align == CENTER and x + math.floor(w / 2) or align == RIGHT and x + w or x
   lcd.drawText(anchor, y + offset, text, (align or 0) + font + WHITE)
 end
@@ -475,7 +488,8 @@ local function drawOnColorScreen()
 end
 
 local function drawOnSmallScreen()
-  local hint = isFinished and "Press EXIT" or step == waitForStart and "Press ENTER to start" or "Keep the power on"
+  local hint = isFinished and "Press EXIT" or step == waitForStart and "Press ENTER to start"
+               or isAskedToStop() and "EXIT again: stop" or "Keep the power on"
   lcd.clear()
   lcd.drawText(2, 2, "RX firmware updater", 0)
   lcd.drawText(2, 24, message, 0)
@@ -508,6 +522,10 @@ local function handleEvent(event, touchState)
       demoSince = nil
       return false
     end
+    if isRunning() and not isAskedToStop() then
+      askedToStop = getTime() -- one press by accident doesn't throw the update away
+      return false
+    end
     if not isFinished then
       stop("")
     end
@@ -517,7 +535,7 @@ local function handleEvent(event, touchState)
   elseif isTap and isAtFinish(touchState.x, touchState.y) then
     tapFinish()
     return false
-  elseif not demoSince and step == waitForStart and not isFinished
+  elseif not demoSince and step == waitForStart and not isFinished and getTime() - openedTime >= NO_START_WITHIN
       and (event == EVT_VIRTUAL_ENTER or (isTap and touchState.x >= START.x and touchState.y >= START.y)) then
     step = readFile
   end
@@ -530,6 +548,7 @@ end
 -- ------------------------------------------------------------------- EdgeTX
 
 local function init()
+  openedTime = getTime()
   makeCrcTable()
   placeCourse()
   makeTrack()

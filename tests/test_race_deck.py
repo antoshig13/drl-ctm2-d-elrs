@@ -272,7 +272,7 @@ class Radio(Screen):
         for item in self.drawn:
             if item[0] == "rectangle" and item[3:5] == (75, 95):
                 frames[item[1] + 2, item[2] + 2] = item[5]
-            if item[0] == "text" and item[4] >> 29 & 1:
+            if item[0] == "text" and item[4] >> 29 & 3:  # small, or tiny for a long name
                 pilots[item[3]] = frames.get((item[1] - 35, item[2] - 76))
         return pilots
 
@@ -333,6 +333,7 @@ def test_everything_by_wheel(library):
     assert radio.headline() == "R1  5658 MHz  P1  ON"
     radio.wait(6)
     radio.choose("VTX ON")
+    radio.event("EVT_VIRTUAL_ENTER")
     assert radio.wait(20, is_done(radio)), radio.message()
     assert radio.receiver.vtx.transmitting_mhz == 0 and radio.headline() == "R1  5658 MHz  P1  OFF"
     radio.wait(6)
@@ -361,6 +362,8 @@ def test_off_without_a_choice(library):
     radio.wait(6)
     for button, state, mhz in (("VTX ON", "OFF", 0), ("VTX OFF", "ON", 5665)):
         radio.tap(button)
+        if button == "VTX ON":
+            radio.tap(button)
         assert radio.wait(20, is_done(radio)), radio.message()
         assert radio.receiver.vtx.transmitting_mhz == mhz and radio.headline() == f"E3  5665 MHz  {state}"
         radio.wait(6)
@@ -399,6 +402,53 @@ def test_page_buttons(library):
     assert radio.selected() == "Type MHz"
 
 
+def test_enter_by_accident(library):
+    """Right after opening the script, for example by pressing ENTER twice in the menu."""
+    radio = Radio(Receiver(library))
+    radio.event("EVT_VIRTUAL_ENTER")
+    radio.event()
+    assert "try again" in radio.message()
+    radio.wait(6)
+    assert radio.selected() == "5665", "the channel that is set"
+    radio.event("EVT_VIRTUAL_ENTER")
+    radio.wait(20)
+    assert radio.receiver.vtx.transmitting_mhz == 5665
+
+    radio.tap("Type MHz")
+    for key in "5801":
+        radio.tap(key)
+    radio.tap("OK")
+    assert radio.wait(20, is_done(radio)), radio.message()
+    radio = Radio(radio.receiver)
+    radio.wait(6)
+    assert radio.selected() == "Type MHz", "it is not in the table"
+
+
+def test_long_names(library):
+    """On the original screen too, nothing lies over something else."""
+    names = ["AlexanderTheGreatFPV.png", "Bob.png", "\u00c4\u00d6\u00dc\u00c4\u00d6\u00dc\u00c4\u00d6\u00dc\u00c4\u00d6\u00dc.png", "\x80" * 40 + ".png"]
+    seasons = {"DRL World Championship 2024": {}, "A season with a very long name": {"23 x": names}}
+    radio = Radio(Receiver(library), seasons)
+    radio.wait(12)
+    radio.tap("LEDs")
+    check_texts(radio)
+    for _ in seasons:
+        radio.event("EVT_VIRTUAL_ENTER")
+        radio.event()
+        for _ in range(6):
+            check_texts(radio)
+            radio.event("EVT_VIRTUAL_NEXT")
+            radio.event()
+        radio.event("EVT_VIRTUAL_EXIT")
+        radio.event("EVT_VIRTUAL_NEXT")
+        radio.event()
+    radio.tap("All colors")
+    for _ in range(73):
+        radio.event("EVT_VIRTUAL_NEXT")
+        radio.event()
+        check_texts(radio)
+
+
 def test_vtx_button(library):
     radio = Radio(Receiver(library))
     assert "VTX ?" in radio.texts()
@@ -408,6 +458,15 @@ def test_vtx_button(library):
     for before, after, mhz in (("ON", "OFF", 0), ("OFF", "ON", 5665)):
         assert (radio.color_of("VTX " + before) == CONFIRMED) == (before == "ON")
         radio.tap("VTX " + before)
+        if before == "ON":  # once can be an accident
+            assert "Press again" in radio.message() and "VTX ON" in radio.texts()
+            radio.wait(6)
+            assert radio.receiver.vtx.transmitting_mhz == 5665 and "Press again" not in radio.message()
+            radio.tap("VTX ON")
+            radio.event("EVT_VIRTUAL_NEXT")
+            radio.tap("VTX ON")
+            assert "Press again" in radio.message(), "something else came between"
+            radio.tap("VTX ON")
         assert radio.color_of("VTX " + after) == WANTED
         radio.tap("VTX " + after)  # pressed twice by accident
         assert radio.wait(20, is_done(radio)), radio.message()
@@ -682,6 +741,7 @@ def test_led_steps_are_not_repeated(library):
     for _ in range(10):
         radio = Radio(Receiver(library, 30))
         radio.wait(15)
+        radio.wait(60, lambda: radio.headline() != "Reading the VTX")
         radio.tap("LEDs")
         radio.tap("2025")
         radio.event("EVT_VIRTUAL_ENTER")  # the first pilot
@@ -696,6 +756,7 @@ def test_bad_link(library):
         for _ in range(10):
             radio = Radio(Receiver(library, loss))
             radio.wait(15)
+            radio.wait(60, lambda: radio.headline() != "Reading the VTX")
             radio.tap("5880")
             is_confirmed = radio.wait(45, is_done(radio))
             assert not is_confirmed or radio.receiver.vtx.transmitting_mhz == 5880
@@ -749,13 +810,12 @@ def test_says_where_the_way_ends(library):
         radio.wait(6)
         assert radio.headline() == "Reading the VTX" and text in radio.message(), radio.message()
         radio.tap("5800")
-        radio.wait(1)
-        assert text in radio.message(), "not just that it is sending"
+        radio.wait(6)
+        assert text in radio.message(), "not just to try again"
 
     receiver = Receiver(library)
     receiver.push = lambda frame, push=receiver.push: push(frame) if frame[2] == 0x2D else None  # an old receiver
     radio = Radio(receiver)
-    radio.tap("5800")
     radio.wait(32)
     assert "No answer from the receiver" in radio.message(), radio.message()
 
@@ -897,7 +957,7 @@ def main():
     random.seed(1)
     for test in (test_channel_by_touch, test_everything_by_wheel, test_shows_the_current_frequency_when_opened,
                  test_off_without_a_choice, test_typed_frequency, test_page_buttons,
-                 test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
+                 test_enter_by_accident, test_long_names, test_vtx_button, test_leds_button, test_led_changes_do_not_starve_the_vtx, test_pilots,
                  test_folders_of_the_sd_card, test_folders_for_all_colors,
                  test_color_page, test_drone_preview, test_pictures_are_opened_once,
                  test_pilot_mode, test_leds_when_it_does_not_work, test_led_steps_are_not_repeated, test_bad_link,

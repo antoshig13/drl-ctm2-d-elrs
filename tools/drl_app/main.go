@@ -86,7 +86,19 @@ func (a *app) work(job func()) {
 	a.mutex.Lock()
 	a.busy++
 	a.mutex.Unlock()
+	finished := make(chan struct{})
+	go func() {
+		for {
+			stayAwake() // a computer that falls asleep would stop in the middle
+			select {
+			case <-finished:
+				return
+			case <-time.After(20 * time.Second):
+			}
+		}
+	}()
 	job()
+	close(finished)
 	a.mutex.Lock()
 	a.busy--
 	a.mutex.Unlock()
@@ -225,8 +237,10 @@ func main() {
 
 	listener, err := net.Listen("tcp", usualURL)
 	if err != nil {
-		if client := (&http.Client{Timeout: time.Second}); isOurs(client) {
-			showMessage(title + " is open already. Look for its window.")
+		if client := (&http.Client{Timeout: 5 * time.Second}); isOurs(client) {
+			if !showOther(client) {
+				showMessage(title + " is open already. Look for its window.")
+			}
 			return
 		}
 		if listener, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
@@ -256,7 +270,7 @@ func main() {
 	routes.HandleFunc("/radio/install", a.action(radios.choose))
 	routes.HandleFunc("/open", a.action(func(half string) {
 		radios.isOpen.Store(half == "radio")
-		receivers.send("open")(half)
+		receivers.open(half)
 	}))
 	routes.Handle("/fonts/", http.FileServer(http.FS(fonts)))
 	routes.HandleFunc("/wiring.jpg", a.serveWiring)
@@ -264,6 +278,12 @@ func main() {
 		routes.HandleFunc("/receiver/"+name, a.action(receivers.send(name)))
 	}
 	routes.HandleFunc("/releases", a.action(func(string) { openInUsualBrowser(releases) }))
+	address := fmt.Sprintf("http://%s/?token=%s", listener.Addr(), a.token)
+	show := func() error { return openWindow(address) }
+	if *noWindow {
+		show = func() error { fmt.Println(address); return nil }
+	}
+	routes.HandleFunc("/show", a.serveShow(show))
 	go http.Serve(listener, routes)
 	go func() {
 		a.findRelease(*releaseURL)
@@ -271,14 +291,51 @@ func main() {
 		radios.watch()
 	}()
 
-	address := fmt.Sprintf("http://%s/?token=%s", listener.Addr(), a.token)
-	if *noWindow {
-		fmt.Println(address)
-	} else if err := openWindow(address); err != nil {
+	if err := show(); err != nil {
 		showMessage(title + " needs a web browser for its window, and could not open one: " + err.Error())
 		os.Exit(1)
 	}
 	a.waitUntilClosed()
+}
+
+const showHeader = "X-Show-Window"
+
+// serveShow is for a second start: when the window was closed during a job, this program still works without one, and
+// opens it again. Web pages can't send the header.
+func (a *app) serveShow(show func() error) http.HandlerFunc {
+	return func(answer http.ResponseWriter, request *http.Request) {
+		host, _, _ := net.SplitHostPort(request.Host)
+		if request.Method != http.MethodPost || host != "127.0.0.1" || request.Header.Get(showHeader) == "" {
+			http.NotFound(answer, request)
+			return
+		}
+		a.mutex.Lock()
+		hasWindow := len(a.watchers) > 0
+		if !hasWindow {
+			a.lastSeen = time.Now().Add(time.Minute) // to open
+		}
+		a.mutex.Unlock()
+		if hasWindow || show() != nil {
+			answer.WriteHeader(http.StatusConflict)
+			return
+		}
+		answer.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// showOther asks the program that is running already for its window. False when it is open.
+func showOther(client *http.Client) bool {
+	request, err := http.NewRequest(http.MethodPost, "http://"+usualURL+"/show", nil)
+	if err != nil {
+		return false
+	}
+	request.Header.Set(showHeader, "yes")
+	response, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+	response.Body.Close()
+	return response.StatusCode == http.StatusNoContent
 }
 
 func isOurs(client *http.Client) bool {

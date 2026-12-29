@@ -32,3 +32,5 @@ func openInUsualBrowser(address string) error {
 }
 
 func showMessage(text string) { fmt.Fprintln(os.Stderr, text) }
+
+func stayAwake() {}

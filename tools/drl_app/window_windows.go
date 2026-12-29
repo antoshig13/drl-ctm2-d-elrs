@@ -28,3 +28,9 @@ func showMessage(text string) {
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0,
 		uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(caption)), information)
 }
+
+// stayAwake starts the time again after which Windows goes to sleep.
+func stayAwake() {
+	const systemRequired = 1
+	syscall.NewLazyDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(systemRequired)
+}

@@ -237,6 +237,7 @@ local leds                    -- their color and whether they are on, nil until 
 local askedLedsTime = -REPEAT_AFTER
 
 local isCrossfire = true      -- whether the radio's module speaks CRSF
+local openedTime = 0          -- when the script was started
 local hearsReceiver           -- whether the transmitter gets telemetry, nil before its first status
 local transmitterTime         -- of its last status, or of the start
 local askedTransmitterTime = 0
@@ -285,6 +286,10 @@ end
 
 -- Sends a request until the receiver answers it. The payload still lacks the number.
 local function start(newRequest, payload)
+  if status == nil then -- a press by accident right after opening must not change a channel nobody has seen yet
+    say("Asking the receiver, try again")
+    return
+  end
   if has(ARMED) and not isOutdated() then
     say(RESULTS[1])
     return
@@ -331,7 +336,7 @@ end
 
 local function describeState()
   if status == nil then
-    return "Asking the receiver"
+    return getTime() - openedTime > GIVE_UP_AFTER and "No answer from the receiver" or "Asking the receiver"
   elseif isOutdated() then
     return "No answer from the receiver"
   elseif not has(ANSWERS) then
@@ -346,11 +351,14 @@ local function describeState()
   return "Ready"
 end
 
+local startAtCurrentChannel -- see below
+
 local function handleStatus(data)
   local number, result = data[4], data[5]
   status = { flags = data[6], mhz = data[7] + data[8] * 256, power = bit32.band(data[9], 15),
              maxPower = bit32.rshift(data[9], 4) }
   statusTime = getTime()
+  startAtCurrentChannel()
   if request == nil or number ~= request.number then
     return -- an answer to GET or to something older
   end
@@ -546,7 +554,8 @@ local function fit(text, font, w, h)
   end
   local limit = LINE_HEIGHTS[size] * SCALE
   local width, height = lcd.sizeText(text, font)
-  while size < #FONTS do
+  local wantedHeight = height
+  while size < #FONTS and not IS_ORIGINAL_SIZE do
     local largerWidth, largerHeight = lcd.sizeText(text, FONTS[size + 1])
     if largerHeight > limit or largerHeight > h or largerWidth > w then
       break
@@ -561,7 +570,8 @@ local function fit(text, font, w, h)
   end
   local short = text
   while width > w and #short > 1 do
-    short = string.sub(short, 1, -2)
+    local shorter = string.gsub(short, "[^\128-\191][\128-\191]*$", "") -- a whole letter, also one of several bytes
+    short = shorter ~= short and shorter or string.sub(short, 1, -2)
     width = lcd.sizeText(short .. "..", font)
   end
   if short ~= text then
@@ -571,7 +581,7 @@ local function fit(text, font, w, h)
     fittedTexts, fittedCount = {}, 0
   end
   fittedCount = fittedCount + 1
-  fitted = { text = text, font = font, height = height }
+  fitted = { text = text, font = font, height = height, lower = math.floor((wantedHeight - height) / 2) }
   fittedTexts[key] = fitted
   return fitted
 end
@@ -580,7 +590,10 @@ end
 -- the top.
 local function drawTextIn(x, y, w, h, offset, text, font, color, align)
   local anchor = align == CENTER and x + math.floor(w / 2) or align == RIGHT and x + w or x
-  if not IS_ORIGINAL_SIZE then
+  if IS_ORIGINAL_SIZE then -- made for it, only the names of seasons and pilots can be too long
+    local fitted = fit(text, font, w + 6, LCD_H)
+    text, font, offset = fitted.text, fitted.font, offset + fitted.lower
+  else
     local fitted = fit(text, font, w, h)
     text, font, offset = fitted.text, fitted.font, math.max(0, math.floor((h - fitted.height) / 2))
   end
@@ -619,6 +632,24 @@ end
 
 local function open(target)
   page = target
+end
+
+local hasMoved = false -- whether the user has selected anything yet
+local askedToSwitchOff -- when the first press on "VTX ON" was, nil when it is over
+
+-- Until the user moves the selection, it is on the channel that is set, so that ENTER by accident changes
+-- nothing. For a channel that is not in the table, or not known yet, it is on "Type MHz".
+function startAtCurrentChannel()
+  if hasMoved then
+    return
+  end
+  local current
+  for i = 1, #mainPage do
+    if mainPage[i].mhz == status.mhz or mainPage[i].opensKeypad and not current then
+      current = i
+    end
+  end
+  cursor[mainPage] = current
 end
 
 local function pressDigit(digit)
@@ -665,6 +696,12 @@ local function toggle(what)
   elseif on == nil or (what == "VTX" and isOutdated()) then
     say(what == "LEDs" and not isOutdated() and NEEDS_FIRMWARE or "Asking the receiver, try again")
   elseif what == "VTX" then
+    if on and not has(ARMED) and not (askedToSwitchOff and getTime() - askedToSwitchOff <= NOTE_LASTS) then
+      askedToSwitchOff = getTime()
+      say("Press again to switch the video off")
+      return
+    end
+    askedToSwitchOff = nil
     change(SET_ON, nil, nil, on and 0 or 1)
   else
     changeEc(LEDS_ON, on and 0 or 1)
@@ -681,7 +718,7 @@ local function makeMainPage()
     end
   end
   local row = #BANDS + 1
-  addAt(mainPage, LAYOUT.typeMhz, { row = row, text = "Type MHz", action = openKeypad })
+  addAt(mainPage, LAYOUT.typeMhz, { row = row, text = "Type MHz", opensKeypad = true, action = openKeypad })
   addAt(mainPage, LAYOUT.leds, { row = row, text = "LEDs", action = function() open(ledPage) end })
   row = row + LAYOUT.secondRow
   local place = LAYOUT.power
@@ -1242,6 +1279,10 @@ end
 -- ----------------------------------------------------------------------- input
 
 local function select(index)
+  hasMoved = hasMoved or index ~= cursor[page]
+  if page[index].switch ~= "VTX" then
+    askedToSwitchOff = nil
+  end
   if page[index].color then
     preview(page, index)
   end
@@ -1325,7 +1366,8 @@ local function handleEvent(event, touchState)
 end
 
 local function init()
-  transmitterTime = getTime()
+  openedTime = getTime()
+  transmitterTime = openedTime
   requestNumber = getTime() % 255 + 1 -- not where the last run started
   makeMainPage()
   makeKeypad()

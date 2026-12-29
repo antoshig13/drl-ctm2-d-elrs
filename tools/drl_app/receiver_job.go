@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"drlapp/disk"
+	"drlapp/radio"
 	"drlapp/rxflash"
 )
 
@@ -21,6 +24,8 @@ type ReceiverState struct {
 	Probes   []rxflash.ProbeInfo `json:"probes"`
 	Probe    string              `json:"probe"` // its name
 	Firmware rxflash.Firmware    `json:"firmware"`
+	Serial   string              `json:"serial"`  // of the chip, as in the names of its backups
+	IsNewer  bool                `json:"isNewer"` // than the version to flash
 	Latest   string              `json:"latest"`  // the version to flash
 	Backups  []string            `json:"backups"` // files that can be put back, the newest first
 	Work     string              `json:"work"`    // what is happening, for the user
@@ -44,7 +49,7 @@ type receiverJob struct {
 	folder   string // of the backups
 	commands chan command
 
-	isOpen   bool // the user looks at this half. Until then, no probe is touched
+	isOpen   atomic.Bool // the user looks at this half. Until then, no probe is touched
 	probe    rxflash.ProbeInfo
 	receiver *rxflash.Receiver
 	troubles int // failed checks in a row
@@ -68,6 +73,13 @@ func backupFolder() string {
 		}
 	}
 	return filepath.Join(home, "DRL Receiver Backups")
+}
+
+// open says which half of the window the user looks at. It is not one of the commands, because those are lost when many
+// come during a long job.
+func (job *receiverJob) open(half string) {
+	job.isOpen.Store(half == "receiver")
+	job.send("")("") // without waiting for the next second
 }
 
 // send is for the buttons of the window.
@@ -94,11 +106,8 @@ func (job *receiverJob) watch() {
 func (job *receiverJob) handle(next command) {
 	step := job.state.Step
 	switch {
-	case next.name == "open":
-		job.isOpen = next.argument == "receiver"
-		if !job.isOpen && step != "done" && step != "failed" {
-			job.disconnect(ReceiverState{Step: "waiting"})
-		}
+	case !job.isOpen.Load() && (step == "choose" || step == "connecting" || step == "ready" || step == "locked"):
+		job.disconnect(ReceiverState{Step: "waiting"})
 	case next.name == "again" && (step == "done" || step == "failed"):
 		job.disconnect(ReceiverState{Step: "waiting"})
 	case next.name == "choose" && step == "choose":
@@ -125,7 +134,7 @@ func (job *receiverJob) handle(next command) {
 		}
 	case next.name == "erase" && step == "locked" && next.argument == rxflash.EraseConfirmation:
 		job.erase()
-	case job.isOpen:
+	case job.isOpen.Load():
 		job.look()
 	}
 }
@@ -193,7 +202,8 @@ func (job *receiverJob) check() {
 	}
 	switch {
 	case err == nil:
-		job.show(ReceiverState{Step: "ready", Probe: job.probe.Name, Firmware: report.Firmware, Backups: job.backups()})
+		job.show(ReceiverState{Step: "ready", Probe: job.probe.Name, Firmware: report.Firmware, Backups: job.backups(),
+			Serial: report.ChipSerial[len(report.ChipSerial)-8:], IsNewer: radio.IsNewer(report.Firmware.Version, job.app.image().Version)})
 	case errors.Is(err, rxflash.ErrLocked):
 		job.show(ReceiverState{Step: "locked", Probe: job.probe.Name, Firmware: report.Firmware})
 	case errors.Is(err, rxflash.ErrNoChip):
@@ -222,11 +232,14 @@ func (job *receiverJob) isUnplugged() bool {
 	return err == nil
 }
 
+// Backups of empty or broken receivers are saved too, but there is nothing in them to put back.
+var usefulBackup = regexp.MustCompile(`^rx-[^-]+-(drl|reborn)-.*\.bin$`)
+
 func (job *receiverJob) backups() []string {
 	names := []string{}
 	files, _ := os.ReadDir(job.folder)
 	for _, file := range files {
-		if isBackup, _ := filepath.Match("rx-*.bin", file.Name()); isBackup {
+		if usefulBackup.MatchString(file.Name()) {
 			names = append(names, file.Name())
 		}
 	}
