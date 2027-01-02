@@ -15,7 +15,7 @@ Keep the VTX cool, for example with a fan.
 
 1. If the VTX never answers, unplug everything and check two wires with a continuity meter: receiver ball C6 (PTD3) to
    pin RB10 of the VTX's dsPIC, and ball A6 (PTD2) to RB11.
-2. Flash the firmware as described in the [README](../README.md#install). The binding is kept, unless the chip was locked and had to be erased.
+2. Flash the firmware as described in [Install](INSTALL.md). The binding is kept, unless the chip was locked and had to be erased.
 3. Plug in the battery. The LED of the VTX has to come on. The green LED of the receiver has to become steady, and all sticks and the failsafe have to work as before.
    **If they don't, stop here and don't fly.**
 4. On the receiver's debug console (PTC4 is its output, PTC3 its input, 3.3 V, 115200 8N1) type `vtx`.
@@ -35,7 +35,7 @@ Keep the VTX cool, for example with a fan.
 
 > [!CAUTION]
 > "Armed" always means channel 5 (AUX1) high. With the arm switch on another channel, this lock does not work in flight.
-> See the [README](../README.md#first-put-the-arm-switch-on-channel-5-aux1).
+> See [Install](INSTALL.md#first-put-the-arm-switch-on-channel-5-aux1).
 
 A change is only accepted **while disarmed**, and only from 5645 to 5945 MHz. It counts as confirmed when
 the VTX has acknowledged every command, reports a lock, and reports its output switches in the right position.
@@ -122,7 +122,7 @@ receiver sends the EC a line for its console over Dan (opcode 0xCE), the same as
 
 Read from the firmware of the LED controller, version 23, an ATSAMD51J19. Not all of them were seen on the drone.
 
-The [pattern guide](../README.md#pattern-guide) shows all that the script offers. It leaves out 0 custom, 1 failsafe,
+The [pattern guide](RACE_DECK.md#pattern-guide) shows all that the script offers. It leaves out 0 custom, 1 failsafe,
 2 beacon and 67 none. The names of 14, 15, 22 to 24, 31, 32, 48, 60 and 72 are the script's
 own, by the color that DRL set, because DRL's names for them are easy to mix up.
 

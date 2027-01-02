@@ -1,19 +1,23 @@
 # Install by hand
 
-[DRL Pit Crew](../README.md#install) does all of this for you on Windows. These steps are for Mac and Linux, for when the program does not work, and to rescue a receiver.
+[DRL Pit Crew](INSTALL.md) does all of this for you on Windows. These steps are for Mac and Linux, for when the program does not work, and to rescue a receiver.
 
 > [!CAUTION]
-> Read [First: put the arm switch on channel 5](../README.md#first-put-the-arm-switch-on-channel-5-aux1) before you start.
+> Read [First: put the arm switch on channel 5](INSTALL.md#first-put-the-arm-switch-on-channel-5-aux1) before you start.
 
 > ⚠️ **Take the propellers off** and leave them off until you have finished every test. Flashing erases the original DRL firmware, and this project does not include a copy of it.
 
 ## What you need
 
-- The receiver, transmitter, radio and drone battery from the [README](../README.md#what-you-need).
+- The receiver, transmitter, radio and drone battery from [Install](INSTALL.md#what-you-need).
 - **Debug probe:** an SWD probe that pyOCD supports, such as a CMSIS-DAP probe, ST-Link or J-Link.
 - **Computer:** Python 3 and this whole project (**Code > Download ZIP**), unpacked.
 
-The firmware is **[elrs-rx-mk22-v1.4.0.hex](../firmware/elrs-rx-mk22-v1.4.0.hex)**.
+The firmware is **[elrs-rx-mk22-v1.4.0.hex](../firmware/elrs-rx-mk22-v1.4.0.hex)**. Its SHA-256:
+
+```
+2bad24e675f213165a40f3df4da7ce81e160922f3871d7be98b4b90fffee1143  elrs-rx-mk22-v1.4.0.hex
+```
 
 ## 1. Install pyOCD
 
@@ -74,7 +78,7 @@ pyocd flash -t k22f -f 1M -M attach --script tools/recover_swd.py firmware/elrs-
 
 Only this recovery also needs the reset pad, **nReset** (the bottom pad in the photo). Connect it to the probe's RESET, or hold it to GND with a wire and remove that wire when the script tells you to.
 
-Then go on with [Bind](../README.md#4-bind-it-to-your-transmitter), or copy the scripts first.
+Then go on with [Bind](INSTALL.md#4-bind-it-to-your-transmitter), or copy the scripts first.
 
 ## 5. Copy the scripts to the radio
 

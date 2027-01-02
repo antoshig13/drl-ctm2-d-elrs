@@ -1,6 +1,6 @@
 # Building and changing the firmware
 
-To only flash the receiver, see [Install](../README.md#install).
+To only flash the receiver, see [Install](INSTALL.md).
 
 Firmware that turns the receiver board (NXP MK22FN512CAP12 + Semtech SX1262) into
 an ExpressLRS 4.x receiver. It speaks CRSF or SBUS to the flight controller and can
@@ -155,6 +155,10 @@ power fails during the installation, it starts again at the next power-on. There
 way back from a firmware that installs correctly but does not work; flash over SWD in
 that case.
 
+## Change the channels or the limits
+
+Edit [`config/vtx_channels.h`](../config/vtx_channels.h) and [`config/user_config.h`](../config/user_config.h), and the top of [`racedeck.lua`](../tools/edgetx/racedeck.lua).
+
 ## Where things are
 
 | Folder | Contents |
@@ -195,7 +199,7 @@ The program for the computer is in `tools/drl_app/`, in Go and without other lib
 
 Build it for a release with `python tools/drl_app/build.py radio-sd-card.zip 1.4.0`, which also runs the tests. The zip and the newest `.hex` of `firmware/` are built in, for computers without internet.
 
-**For each release on GitHub**, attach `radio-sd-card.zip`, `elrs-rx-mk22-vX.Y.Z.hex` and `DRL-Pit-Crew-windows.exe` under these names. Programs that people have already then find the new release by themselves, as long as its tag has a higher number, such as `v1.5.0`.
+**For each release on GitHub**, attach `radio-sd-card.zip`, `elrs-rx-mk22-vX.Y.Z.hex` and `DRL-Pit-Crew-windows.exe` under these names. Programs that people have already then find the new release by themselves, as long as its tag has a higher number, such as `v1.5.0`. For the first release with the program, also update the download table in the [README](../README.md) and step 1 of [Install](INSTALL.md#1-open-drl-pit-crew).
 
 To see all the screens without hardware, run it with `-simulate drl` (or `reborn`, `locked`, `unknown`, `"no chip"`) and `-look-in <folder>`, where each folder inside stands for an SD card.
 
